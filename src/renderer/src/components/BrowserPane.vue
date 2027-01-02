@@ -709,10 +709,15 @@ const folderSessions = computed(() => {
     title: sessionTitle(s, sessions.allSessions, t) || s.sessionId.slice(0, 8)
   }))
 })
+/** Main names the pane's owner by its address (`codex:<id>`); the picker lists rows. */
+const ownerRowId = computed(() => {
+  const owner = state.value.ownerSessionId
+  return owner === null ? null : sessions.rowIdOf(owner)
+})
 const destinationId = computed(() =>
   effectiveDestination({
     remembered: browser.destinations[paneId] ?? null,
-    owner: state.value.ownerSessionId,
+    owner: ownerRowId.value,
     selectedId: sessions.selectedId,
     folderSessionIds: folderSessions.value.map((s) => s.id)
   })
@@ -720,9 +725,7 @@ const destinationId = computed(() =>
 const destinationTitle = computed(
   () => folderSessions.value.find((s) => s.id === destinationId.value)?.title ?? ''
 )
-const destinationList = computed(() =>
-  destinationOptions(folderSessions.value, state.value.ownerSessionId)
-)
+const destinationList = computed(() => destinationOptions(folderSessions.value, ownerRowId.value))
 
 const destMenuOpen = ref(false)
 const destMenuEl = ref<HTMLElement | null>(null)

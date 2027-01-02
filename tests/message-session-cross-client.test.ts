@@ -25,6 +25,8 @@ const h = vi.hoisted(() => ({
   pasteAnswer: 'pasted' as 'pasted' | 'busy' | 'stranded' | 'no-pty' | 'refused',
   audits: [] as Array<{ disclosedPayloadSummary: string; result: string }>,
   adapter: null as unknown,
+  /** Holds the real folder check, to see what a slow one changes. */
+  folderCheck: Promise.resolve() as Promise<void>,
   /** Overrides on the probed Copilot manifest, per test. */
   manifest: {} as Record<string, unknown>
 }))
@@ -34,13 +36,23 @@ vi.mock('../src/main/pty', async (orig) => ({
   // As in production: a live index entry, or a parked session (`harnuOwnsSession`).
   sessionOwnedByHarnu: (key: string) => h.owned.has(key) || h.parked.has(key),
   spawnOriginForSession: () => h.origin,
-  launchedWithMessageTool: (key: string) => h.tool.has(key),
+  livePtyIdForSession: () => 'pty-1',
+  messageToolGap: (key: string) => (h.tool.has(key) ? undefined : 'no-tool'),
   waitForSessionReady: async () => true
 }))
 vi.mock('../src/main/hibernation', async (orig) => ({
   ...(await orig<object>()),
   isHibernated: (key: string) => h.parked.has(key)
 }))
+vi.mock('../src/main/mcp/folder-block', async (orig) => {
+  const real = await orig<typeof import('../src/main/mcp/folder-block')>()
+  return {
+    isBlockedForAgents: async (folder: string) => {
+      await h.folderCheck
+      return real.isBlockedForAgents(folder)
+    }
+  }
+})
 vi.mock('../src/main/mcp/audit-log', async (orig) => ({
   ...(await orig<object>()),
   appendAudit: (entry: { disclosedPayloadSummary: string; result: string }) => {
@@ -88,7 +100,16 @@ import {
 } from '../src/main/experimental-clients'
 import { resetAdapterRouterForTests } from '../src/main/adapter-router'
 import { resetAdaptersForTests } from '../src/main/adapter-registry'
-import { resetMessageDeliveryForTests, sharedMessageStore } from '../src/main/message-delivery'
+import {
+  MESSAGE_RETRY_MS,
+  noticeGuard,
+  reportMessagesAtQuit,
+  resetMessageDeliveryForTests,
+  setMessageDeliveryBridge,
+  sharedMessageDelivery,
+  sharedMessageStore
+} from '../src/main/message-delivery'
+import { addUserProject, setUserProjectAgentDenied } from '../src/main/user-projects'
 import { MESSAGE_QUEUE_MAX_WAIT_MS } from '../src/main/message-queue-core'
 import type { FolderEntry } from '../src/main/folder-model'
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js'
@@ -166,7 +187,10 @@ function recipient(state?: SessionState): { native: string; id: string } {
 }
 
 const edge = (id: string, taskState: string) => h.observer?.({ sessionId: id, taskState })
-const settle = () => new Promise((r) => setTimeout(r, 0))
+/** A delivery reads files first, so its end is waited for, not guessed. */
+const pasted = (n: number) =>
+  vi.waitFor(() => expect(h.pastes).toHaveLength(n), { interval: 1, timeout: 5_000 })
+const waiting = (id: string) => sharedMessageDelivery().queued(id)
 
 beforeEach(async () => {
   userDataDir = mkdtempSync(join(realTmpdir(), 'msg-copilot-'))
@@ -175,6 +199,7 @@ beforeEach(async () => {
   h.pastes.length = 0
   h.audits.length = 0
   h.origin = 'agent'
+  h.folderCheck = Promise.resolve()
   h.pasteAnswer = 'pasted'
   await loadExperimentalClients(async () => ['copilot'], {})
   const adapter = createCopilotAdapter({
@@ -257,11 +282,27 @@ describe('message_session to a Copilot CLI session', () => {
     expect(h.pastes).toHaveLength(0)
     h.states.set(r.id, 'idle')
     edge(r.id, 'idle')
-    await settle()
+    await vi.waitFor(() => expect(h.audits).toHaveLength(2), { interval: 1, timeout: 5_000 })
     expect(h.pastes).toHaveLength(1)
     expect(h.pastes[0]!.line).toContain(ack.messageId as string)
     expect(h.audits.map((a) => a.result)).toEqual(['ok', 'ok'])
     expect(h.audits[1]!.disclosedPayloadSummary).toContain('delivered')
+  })
+
+  it('a message that waited is not pasted once its folder is blocked', async () => {
+    const r = recipient('working')
+    const ack = json(await handler({ sessionId: r.id, message: 'one' }, ctx(folders(r.native))))
+    const addedAt = new Date(0).toISOString()
+    await addUserProject({ path: '/w/example-web', alias: 'x', addedAt, worktrees: [] })
+    await setUserProjectAgentDenied('/w/example-web', true)
+    h.states.set(r.id, 'idle')
+    edge(r.id, 'idle')
+    await vi.waitFor(() => expect(h.audits.at(-1)).toMatchObject({ result: 'expired' }), {
+      interval: 1,
+      timeout: 5_000
+    })
+    expect(h.pastes).toEqual([])
+    expect(sharedMessageStore().has(ack.messageId as string)).toBe(false)
   })
 
   it('two queued messages: one paste per idle edge, in order', async () => {
@@ -271,12 +312,11 @@ describe('message_session to a Copilot CLI session', () => {
     const second = json(await handler({ sessionId: r.id, message: 'two' }, ctx(f)))
     h.states.set(r.id, 'idle')
     edge(r.id, 'idle')
-    await settle()
+    await pasted(1)
     expect(h.pastes.map((p) => p.line.includes(first.messageId as string))).toEqual([true])
     h.states.set(r.id, 'idle')
     edge(r.id, 'idle')
-    await settle()
-    expect(h.pastes).toHaveLength(2)
+    await pasted(2)
     expect(h.pastes[1]!.line).toContain(second.messageId as string)
   })
 
@@ -289,8 +329,30 @@ describe('message_session to a Copilot CLI session', () => {
     expect(second.status).toBe('queued')
     expect(h.pastes).toHaveLength(0)
     edge(r.id, 'idle')
-    await settle()
+    await pasted(1)
     expect(h.pastes[0]!.line).toContain(first.messageId as string)
+  })
+
+  it('a slow folder check changes no order and types at no session that works meanwhile', async () => {
+    const r = recipient('working')
+    const f = folders(r.native)
+    const ids = [json(await handler({ sessionId: r.id, message: 'one' }, ctx(f))).messageId]
+    let release!: () => void
+    h.folderCheck = new Promise((done) => (release = done))
+    h.states.set(r.id, 'idle')
+    edge(r.id, 'idle')
+    // While the first is judged another message comes, and the operator starts a turn of their own.
+    ids.push(json(await handler({ sessionId: r.id, message: 'two' }, ctx(f))).messageId)
+    h.states.set(r.id, 'working')
+    release()
+    await vi.waitFor(() => expect(waiting(r.id)).toBe(2), { interval: 1, timeout: 5_000 })
+    expect(h.pastes).toEqual([])
+    for (const [i, id] of ids.entries()) {
+      h.states.set(r.id, 'idle')
+      edge(r.id, 'idle')
+      await pasted(i + 1)
+      expect(h.pastes[i]!.line).toContain(id as string)
+    }
   })
 
   it('needs-input: never pasted until a hook says idle', async () => {
@@ -299,12 +361,12 @@ describe('message_session to a Copilot CLI session', () => {
     expect(ack.waitingFor).toBe('needs-input')
     edge(r.id, 'needs-input')
     edge(r.id, 'working')
-    await settle()
+    // A try takes the message out of the queue in the same tick, so none has started.
+    expect(waiting(r.id)).toBe(1)
     expect(h.pastes).toHaveLength(0)
     h.states.set(r.id, 'idle')
     edge(r.id, 'idle')
-    await settle()
-    expect(h.pastes).toHaveLength(1)
+    await pasted(1)
   })
 
   it('no state yet (no hook since start) queues as unknown', async () => {
@@ -337,14 +399,29 @@ describe('message_session to a Copilot CLI session', () => {
     const b = bridge()
     const ack = json(await handler({ sessionId: r.id, message: 'hi' }, ctx(folders(r.native), b)))
     edge(r.id, 'completed')
-    await settle()
-    expect(h.pastes).toHaveLength(0)
+    expect(waiting(r.id)).toBe(0)
     expect(h.audits.at(-1)!.result).toBe('expired')
     expect(sharedMessageStore().read(ack.messageId as string, r.id)).toBe('not-found')
     h.states.set(r.id, 'idle')
     edge(r.id, 'idle')
-    await settle()
     expect(h.pastes).toHaveLength(0)
+  })
+
+  it('Harnu quits: a message for a parked session is reported, once', async () => {
+    const r = recipient('idle')
+    h.owned.delete(r.native)
+    h.parked.add(r.native)
+    const b = bridge()
+    setMessageDeliveryBridge(b)
+    await handler({ sessionId: r.id, message: 'hi' }, ctx(folders(r.native), b))
+    const before = b.calls.length
+    reportMessagesAtQuit()
+    expect(b.calls.slice(before)).toMatchObject([
+      {
+        command: 'notify.push',
+        payload: { sessionId: r.id, description: expect.stringMatching(/^Harnu quit before/) }
+      }
+    ])
   })
 
   it('expiry: one audit row and one Activity row, no paste', async () => {
@@ -352,7 +429,6 @@ describe('message_session to a Copilot CLI session', () => {
     const r = recipient('working')
     const b = bridge()
     const ack = json(await handler({ sessionId: r.id, message: 'hi' }, ctx(folders(r.native), b)))
-    const { setMessageDeliveryBridge } = await import('../src/main/message-delivery')
     setMessageDeliveryBridge(b)
     const before = b.calls.length
     vi.advanceTimersByTime(MESSAGE_QUEUE_MAX_WAIT_MS)
@@ -362,6 +438,109 @@ describe('message_session to a Copilot CLI session', () => {
     expect(activity).toHaveLength(1)
     expect(activity[0]!.payload).toMatchObject({ kind: 'warning', sessionId: r.id })
     expect(sharedMessageStore().read(ack.messageId as string, r.id)).toBe('not-found')
+  })
+
+  // The prompt's reason is of the last attempt, which can be an hour old, or of an earlier message.
+  it.each([
+    ['idle, its prompt full', 'idle', false, /prompt kept holding text/],
+    [
+      'working',
+      'working',
+      false,
+      /awake, idle and free of open requests, and .* which conversation/
+    ],
+    ['asleep', 'idle', true, /awake, idle and free of open requests, and .* which conversation/]
+  ] as const)('expiry while the session is %s says why', async (_, state, asleep, why) => {
+    vi.useFakeTimers()
+    const hold = vi.spyOn(noticeGuard, 'lastHold').mockReturnValue('not-empty')
+    try {
+      const r = recipient(state)
+      h.pasteAnswer = 'busy'
+      const b = bridge()
+      await handler({ sessionId: r.id, message: 'hi' }, ctx(folders(r.native), b))
+      if (asleep) {
+        h.owned.delete(r.native)
+        h.parked.add(r.native)
+      }
+      setMessageDeliveryBridge(b)
+      const before = b.calls.length
+      await vi.advanceTimersByTimeAsync(MESSAGE_QUEUE_MAX_WAIT_MS)
+      // A try can be in flight at the deadline: its folder check is real.
+      await vi.waitFor(() => {
+        const told = b.calls.slice(before).filter((c) => c.command === 'notify.push')
+        expect(told).toMatchObject([{ payload: { description: expect.stringMatching(why) } }])
+      })
+    } finally {
+      hold.mockRestore()
+    }
+  })
+
+  describe('a reason of the prompt that Harnu cannot read', () => {
+    async function start() {
+      vi.useFakeTimers()
+      const r = recipient('idle')
+      h.pasteAnswer = 'busy'
+      const b = bridge()
+      setMessageDeliveryBridge(b)
+      return {
+        r,
+        send: (message: string) => handler({ sessionId: r.id, message }, ctx(folders(r.native), b)),
+        /** A try with no screen to read: the real guard holds the notice. */
+        async held() {
+          noticeGuard.arm(r.native, r.id)
+          expect(await noticeGuard.deliver(r.native, 'pty-1', 'a notice')).toBe('busy')
+          noticeGuard.disarm(r.native)
+        },
+        reasons: (): string[] =>
+          b.calls
+            .map((c) => c.payload as { title?: string; description: string })
+            .filter((p) => /expired/.test(p.title ?? ''))
+            .map((p) => p.description)
+      }
+    }
+    const UNREADABLE = expect.stringMatching(/could not find an empty prompt/) as string
+
+    it('is not given for a later message that was never tried', async () => {
+      const { r, send, held, reasons } = await start()
+      await send('one')
+      await held()
+      await vi.advanceTimersByTimeAsync(MESSAGE_QUEUE_MAX_WAIT_MS)
+      await vi.waitFor(() => expect(reasons()).toEqual([UNREADABLE]))
+
+      h.states.set(r.id, 'working')
+      await send('two')
+      // Idle again only at the deadline, for example after the machine slept: no try came first.
+      h.states.set(r.id, 'idle')
+      await vi.advanceTimersByTimeAsync(MESSAGE_QUEUE_MAX_WAIT_MS)
+      await vi.waitFor(() => expect(reasons()).toHaveLength(2))
+      expect(reasons()[1]).toMatch(/found no moment to deliver it/)
+    })
+
+    it('is named to the sender of a message behind it, and not long after the last try', async () => {
+      const { r, send, held } = await start()
+      await send('one')
+      await held()
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(json(await send('two'))).toMatchObject({ waitingFor: 'prompt-unreadable' })
+      // These tries never reach the prompt.
+      await vi.advanceTimersByTimeAsync(2 * MESSAGE_RETRY_MS)
+      expect(json(await send('three'))).toMatchObject({ waitingFor: 'prompt-busy' })
+      // A try can be under way: its folder check is real, and must not end in the next test.
+      await vi.waitFor(() => expect(waiting(r.id)).toBe(3))
+    })
+
+    it.each([0, 1_000, 3_000])(
+      'is given for both messages that waited behind it, sent %i ms apart',
+      async (apart) => {
+        const { send, held, reasons } = await start()
+        await send('one')
+        await vi.advanceTimersByTimeAsync(apart)
+        await send('two')
+        await held()
+        await vi.advanceTimersByTimeAsync(MESSAGE_QUEUE_MAX_WAIT_MS)
+        await vi.waitFor(() => expect(reasons()).toEqual([UNREADABLE, UNREADABLE]))
+      }
+    )
   })
 
   it('MESSAGE_QUEUE_FULL stores nothing and is not charged against the daily cap', async () => {
@@ -383,9 +562,8 @@ describe('message_session to a Copilot CLI session', () => {
     for (let i = 0; i < 10; i++) {
       h.states.set(r.id, 'idle')
       edge(r.id, 'idle')
-      await settle()
+      await pasted(i + 1)
     }
-    expect(h.pastes).toHaveLength(10)
     for (let i = 0; i < 190; i++) {
       h.states.set(r.id, 'idle')
       expect(json(await handler({ sessionId: r.id, message: 'ok' }, ctx(f))).status).toBe(

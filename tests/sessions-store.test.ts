@@ -12,6 +12,7 @@ import { registerWriter, unregisterWriter } from '../src/renderer/src/lib/termin
 import { encodePathToSlug } from '../src/renderer/src/lib/folder-slug'
 import { AGENT_BOOT_TIMEOUT_MS } from '../src/renderer/src/stores/synthetic-reaper'
 import { shouldMarkExited } from '../src/renderer/src/components/TerminalPane.vue'
+import { useColourTagsStore } from '../src/renderer/src/stores/colour-tags'
 import { injectionLedger } from '../src/renderer/src/stores/injection-ledger'
 import type { AgentSession } from '../src/renderer/src/stores/agent-create-core'
 
@@ -2601,8 +2602,8 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
     delete (globalThis as unknown as { window?: unknown }).window
   })
 
-  const boundTo = (key: string, sid: string): void =>
-    cb.onIdentityBound!({ harnuSessionId: key, nativeId: sid, address: sid })
+  const boundTo = (key: string, sid: string, idFromClient = false): void =>
+    cb.onIdentityBound!({ harnuSessionId: key, nativeId: sid, address: sid, idFromClient })
   const land = async (...sids: string[]): Promise<void> => {
     disk = [
       folder(
@@ -2633,6 +2634,57 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
       sid: 'R1',
       via: 'identity-bound'
     })
+  })
+
+  it('T545 F5: a new row keeps the id its client gave it after its process ended', async () => {
+    const store = useSessionsStore()
+    await store.init()
+    const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+    boundTo(row, 'thr-1', true)
+    // The end of the process spends the binding, and the row can still be opened again.
+    cb.onIdentityReleased!({ harnuSessionId: row })
+    expect(store.findSessionById(row)).toMatchObject({ boundNativeId: 'thr-1', idFromClient: true })
+    boundTo(row, 'thr-2', true)
+    expect(store.findSessionById(row)?.boundNativeId).toBe('thr-2')
+  })
+
+  it('T545 F5: a row that already holds a session is no blank new row, so a second one starts', async () => {
+    const store = useSessionsStore()
+    await store.init()
+    const ask = (provider?: string): string =>
+      store.createNewSession(ALPHA, undefined, undefined, provider ? { provider } : undefined)!
+    const first = ask('codex')
+    expect(ask('codex')).toBe(first) // blank until its client names a session
+    boundTo(first, 'thr-1', true)
+    const second = ask('codex')
+    expect(second).not.toBe(first)
+    expect(store.selectedId).toBe(second)
+    expect(ask('codex')).toBe(second)
+    // A client that runs on the id Harnu chose is bound before anything is typed: still blank.
+    for (const provider of ['copilot', undefined]) {
+      const row = ask(provider)
+      boundTo(row, `id-${provider}`)
+      expect(ask(provider)).toBe(row)
+    }
+  })
+
+  // BUG-13: only once nothing runs or starts in it; until then the folder and its rows stay.
+  it('T545 F5: a folder that goes away names its rows', async () => {
+    const store = useSessionsStore()
+    await store.init()
+    const gone: string[][] = []
+    store.registerRowsGoneHandler((ids) => gone.push(ids))
+    const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+    store.onFolderRemoved({ path: ALPHA })
+    expect(gone).toEqual([])
+    store.beginLaunch(row)(true)
+    store.onFolderRemoved({ path: ALPHA })
+    expect(gone).toEqual([[row]])
+    await flushDebounce()
+    const again = store.createNewSession(ALPHA)!
+    store.beginLaunch(again)(true)
+    cb.onProjectRemoved!({ slug: encodePathToSlug(ALPHA) })
+    expect(gone).toEqual([[row], [again]])
   })
 
   it('T545 D3: a new session of another client is stamped with its client, and never reuses a Claude synthetic', async () => {
@@ -2697,6 +2749,243 @@ describe('useSessionsStore identity claims (T389 P1W3)', () => {
     await flushDebounce()
     expect(rowsOf(store)).toEqual(['N1'])
     expect(migrated).toEqual([[s1, 'N1']])
+  })
+
+  describe('T545 F5: a Codex terminal that went on with another conversation', () => {
+    const codexRow = (sessionId: string, over: Partial<DiskSession> = {}): DiskSession =>
+      session({ sessionId, provider: 'codex', fullPath: '', projectPath: ALPHA, ...over })
+    const BETA = '/repos/beta'
+    const lists = async (alpha: string[], beta: string[] = []): Promise<void> => {
+      disk = [
+        folder(
+          ALPHA,
+          alpha.map((id) => codexRow(id))
+        ),
+        folder(
+          BETA,
+          beta.map((id) => codexRow(id, { projectPath: BETA }))
+        )
+      ]
+      cb.onFleetChanged!({ version: 2, slugs: [], full: true })
+      await flushDebounce()
+    }
+    const open = async (...alpha: string[]) => {
+      disk = [
+        folder(
+          ALPHA,
+          alpha.map((id) => codexRow(id))
+        )
+      ]
+      const store = useSessionsStore()
+      await store.init()
+      store.select('T1')
+      const migrated: [string, string][] = []
+      store.registerMigrateHandler((from, to) => migrated.push([from, to]))
+      return { store, migrated }
+    }
+
+    it('keeps its row until the new one is listed, then moves to it, once', async () => {
+      const { store, migrated } = await open('T1')
+      cb.onHook!({ sessionId: 'T1', taskState: 'working', event: 'state.changed', ts: 1 })
+      boundTo('T1', 'T2', true)
+      await lists(['T1'])
+      expect(migrated).toEqual([])
+      // What opening the row again must follow, also after the listing was read once more.
+      expect(store.findSessionById('T1')).toMatchObject({ boundNativeId: 'T2', idFromClient: true })
+      await lists(['T2', 'T1'])
+      expect(migrated).toEqual([['T1', 'T2']])
+      expect(rowsOf(store).sort()).toEqual(['T1', 'T2'])
+      expect(store.selectedId).toBe('T2')
+      // The row it left is a past session again.
+      expect(store.findSessionById('T1')).toMatchObject({ taskState: undefined })
+      expect(store.findSessionById('T1')?.boundNativeId).toBeUndefined()
+      await lists(['T2', 'T1'])
+      expect(migrated).toHaveLength(1)
+    })
+
+    it('moves at once to one that is listed already, in whichever folder', async () => {
+      const { store, migrated } = await open('T1', 'T2')
+      boundTo('T1', 'T2', true)
+      expect(migrated).toEqual([['T1', 'T2']])
+      expect(store.selectedId).toBe('T2')
+      await lists(['T1', 'T2'], ['T3'])
+      boundTo('T2', 'T3', true)
+      expect(migrated.at(-1)).toEqual(['T2', 'T3'])
+      expect(store.selectedId).toBe('T3')
+    })
+
+    it('a row that moved while another is selected leaves the selection alone', async () => {
+      const { store } = await open('T1', 'T2', 'T5')
+      store.select('T5')
+      boundTo('T1', 'T2', true)
+      expect(store.selectedId).toBe('T5')
+    })
+
+    it('a new row whose conversation is listed in another folder is not shown twice', async () => {
+      const { store, migrated } = await open('T1')
+      const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+      boundTo(row, 'T3', true)
+      await lists(['T1'], ['T3'])
+      expect(migrated).toEqual([[row, 'T3']])
+      expect(rowsOf(store)).toEqual(['T1'])
+      expect(rowsOf(store, BETA)).toEqual(['T3'])
+    })
+
+    it('nor when it is listed there before the new row goes on with it (review of #759)', async () => {
+      const { store, migrated } = await open('T1')
+      await lists(['T1'], ['T3'])
+      const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+      boundTo(row, 'T3', true)
+      // At once, not at the next reload.
+      expect(migrated).toEqual([[row, 'T3']])
+      expect(rowsOf(store)).toEqual(['T1'])
+      expect(rowsOf(store, BETA)).toEqual(['T3'])
+      expect(store.selectedId).toBe('T3')
+    })
+
+    it.each(['listed already', 'listed later'])(
+      'the row it left keeps its colour tag: one %s (review of #759)',
+      async (when) => {
+        const { store } = await open('T1', ...(when === 'listed already' ? ['T2'] : []))
+        const tags = useColourTagsStore()
+        tags.set('session', 'T1', '#ff0000')
+        boundTo('T1', 'T2', true)
+        await lists(['T1', 'T2'])
+        expect(store.selectedId).toBe('T2')
+        expect([tags.get('session', 'T1'), tags.get('session', 'T2')]).toEqual([
+          '#ff0000',
+          undefined
+        ])
+      }
+    )
+
+    it('a new row takes its colour tag along: there is no other row for it', async () => {
+      const { store } = await open('T1')
+      const tags = useColourTagsStore()
+      const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+      tags.set('session', row, '#ff0000')
+      boundTo(row, 'T3', true)
+      await lists(['T1', 'T3'])
+      expect(tags.get('session', 'T3')).toBe('#ff0000')
+    })
+
+    it('one that ended before its client listed it is not shown twice', async () => {
+      const { store, migrated } = await open('T1')
+      const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+      boundTo(row, 'T3', true)
+      cb.onIdentityReleased!({ harnuSessionId: row })
+      await lists(['T1', 'T3'])
+      expect(migrated).toEqual([[row, 'T3']])
+      expect(rowsOf(store).sort()).toEqual(['T1', 'T3'])
+    })
+
+    it('a new row that resumes one made in this window becomes its row', async () => {
+      const { store, migrated } = await open('T1')
+      const made = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+      boundTo(made, 'T3', true)
+      await lists(['T1', 'T3'])
+      cb.onIdentityReleased!({ harnuSessionId: 'T3' })
+      const next = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+      boundTo(next, 'T3', true)
+      // At once: nothing makes Harnu read the list again until something changes in it.
+      const joined = [
+        [made, 'T3'],
+        [next, 'T3']
+      ]
+      expect(migrated).toEqual(joined)
+      expect(rowsOf(store).sort()).toEqual(['T1', 'T3'])
+      await lists(['T1', 'T3'])
+      expect(migrated).toEqual(joined)
+      expect(rowsOf(store).sort()).toEqual(['T1', 'T3'])
+    })
+
+    it('one that ended keeps the row it had, and the new one gets its own', async () => {
+      const { store, migrated } = await open('T1')
+      boundTo('T1', 'T2', true)
+      cb.onIdentityReleased!({ harnuSessionId: 'T1' })
+      await lists(['T1', 'T2'])
+      expect(migrated).toEqual([])
+      expect(store.findSessionById('T1')?.boundNativeId).toBeUndefined()
+      expect(rowsOf(store).sort()).toEqual(['T1', 'T2'])
+    })
+
+    it('one that ended before anything was said in it gives the row its own back (review of #759)', async () => {
+      const { store, migrated } = await open('T1')
+      boundTo('T1', 'T2', true)
+      cb.onIdentityReleased!({ harnuSessionId: 'T1', blank: true })
+      const row = store.findSessionById('T1')!
+      expect(row).toMatchObject({ boundNativeId: undefined, idFromClient: undefined })
+      expect(resolveSpawnSpec(row, 'T1')).toMatchObject({
+        agent: { resumeNativeId: 'T1' }
+      })
+      expect(migrated).toEqual([])
+    })
+
+    it('a new row whose only conversation is blank keeps it: there is no other to open', async () => {
+      const { store } = await open('T1')
+      const row = store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+      boundTo(row, 'T3', true)
+      cb.onIdentityReleased!({ harnuSessionId: row, blank: true })
+      expect(store.findSessionById(row)).toMatchObject({ boundNativeId: 'T3', idFromClient: true })
+    })
+
+    it('back on the conversation of its own row, it follows nothing any more', async () => {
+      const { store, migrated } = await open('T1')
+      boundTo('T1', 'T2', true)
+      boundTo('T1', 'T1', true)
+      expect(store.findSessionById('T1')?.boundNativeId).toBeUndefined()
+      await lists(['T1', 'T2'])
+      expect(migrated).toEqual([])
+    })
+
+    it('a fork is a new row of the same client', async () => {
+      const { store } = await open('T1')
+      const fork = store.createForkedSession('T1')!
+      expect(store.findSessionById(fork)).toMatchObject({ provider: 'codex', forkSourceId: 'T1' })
+    })
+
+    /** As main sends it: the row it knows, and the session's address. */
+    const asks = (row: string, nativeId: string) =>
+      cb.onApprovalPending!({
+        requestId: 'r1',
+        sessionId: row,
+        address: `codex:${nativeId}`,
+        provider: 'codex',
+        cwd: ALPHA,
+        sessionCwd: ALPHA,
+        toolName: 'shell',
+        toolInput: {},
+        summary: 'shell(ls)',
+        view: 'whole',
+        createdAtMs: 1,
+        deadlineMs: null
+      })
+
+    it('a request of a listed conversation is at its row', async () => {
+      const { store } = await open('T1')
+      asks('T1', 'T1')
+      expect(store.pendingApprovalList[0]).toMatchObject({ sessionId: 'T1' })
+    })
+
+    it.each(['first', 'last'])(
+      'a request of one that two unlisted rows had is at the one that runs it, made %s',
+      async (made) => {
+        const { store } = await open('T1')
+        const create = (): string =>
+          store.createNewSession(ALPHA, undefined, undefined, { provider: 'codex' })!
+        const first = create()
+        boundTo(first, 'T3', true)
+        const last = create()
+        boundTo(last, 'T4', true)
+        expect(last).not.toBe(first)
+        const [runs, ended] = made === 'first' ? [first, last] : [last, first]
+        cb.onIdentityReleased!({ harnuSessionId: ended })
+        const onlyTheEnded = made === 'first' ? 'T4' : 'T3'
+        boundTo(runs, onlyTheEnded, true)
+        asks(runs, onlyTheEnded)
+        expect(store.pendingApprovalList[0]).toMatchObject({ sessionId: runs })
+      }
+    )
   })
 
   it("T545 E1: an agent's session on a client that returns its own id stays unbound until its first hook binds it, then materializes", async () => {

@@ -3,11 +3,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Copy } from '@lucide/vue'
 import type { ClientInfo } from '../../../shared/agent-adapter'
-import {
-  BUILTIN_UNMANAGED_IDS,
-  clientDisplayName,
-  unmanagedClientsEnabled
-} from '../lib/unmanaged-clients'
+import { unmanagedClientList } from '../lib/unmanaged-clients'
+import { unsupportedText } from '../lib/client-choice'
 import UnmanagedBadge from './UnmanagedBadge.vue'
 import { useUiStore } from '../stores/ui'
 
@@ -31,14 +28,12 @@ const rootRef = ref<HTMLElement | null>(null)
 
 // A client that is off but installed shows here too, with Turn on. One not checked yet is never
 // called installed: it waits in its own short list until the probe the menu started answers.
-const installed = computed(() => props.clients.filter((c) => c.installed === true))
-const checking = computed(() => props.clients.filter((c) => c.installed === null))
-const notInstalled = computed(() => props.clients.filter((c) => c.installed === false))
-const unmanaged = computed(() =>
-  unmanagedClientsEnabled.value
-    ? BUILTIN_UNMANAGED_IDS.map((id) => ({ id, name: clientDisplayName(id, t) }))
-    : []
-)
+const runsHere = computed(() => props.clients.filter((c) => !c.unsupportedHere))
+const installed = computed(() => runsHere.value.filter((c) => c.installed === true))
+const checking = computed(() => runsHere.value.filter((c) => c.installed === null))
+const notInstalled = computed(() => runsHere.value.filter((c) => c.installed === false))
+const unsupported = computed(() => props.clients.filter((c) => c.unsupportedHere))
+const unmanaged = computed(() => unmanagedClientList(props.clients, t))
 
 /** An installed client that is off is turned on in Settings → Clients (it applies after a restart). */
 function turnOn(): void {
@@ -222,6 +217,30 @@ onBeforeUnmount(() => {
           </div>
         </section>
       </template>
+
+      <div
+        v-if="unsupported.length && runsHere.length"
+        aria-hidden="true"
+        style="height: 1px; background: var(--color-border); margin: 4px 2px"
+      />
+      <section v-if="unsupported.length" data-group="unsupported">
+        <div
+          v-for="c in unsupported"
+          :key="c.provider"
+          class="flex flex-col text-[12px] text-text-2"
+          style="gap: 2px; padding: 6px 8px"
+        >
+          <div class="flex items-center" style="gap: 6px">
+            <span class="truncate">{{ c.displayName }}</span>
+            <span
+              v-if="c.experimental"
+              class="inline-flex h-4 shrink-0 items-center rounded-full border border-border bg-surface px-1.5 text-[10px] font-medium text-text-3"
+              >{{ t('clients.experimental') }}</span
+            >
+          </div>
+          <span class="text-[10.5px] text-text-4">{{ unsupportedText(c, t) }}</span>
+        </div>
+      </section>
 
       <template v-if="unmanaged.length">
         <div

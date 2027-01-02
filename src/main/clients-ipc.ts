@@ -37,6 +37,8 @@ export async function setClientEnabled(
   const info = clientInfos().find((c) => c.provider === provider)
   if (!info) return { ok: false, error: 'UNKNOWN_PROVIDER' }
   if (!info.experimental) return { ok: false, error: 'NOT_EXPERIMENTAL' }
+  // BUG-43: the switch cannot promise a session there. Turning it off stays possible.
+  if (on && info.unsupportedHere) return { ok: false, error: 'CLIENT_UNSUPPORTED_HERE' }
   const current = savedExperimentalClients()
   const next: ProviderId[] = on
     ? current.includes(provider)

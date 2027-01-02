@@ -93,6 +93,8 @@ export const CLIENT_PROMPT_MAX_CHARS = 24_000
 export interface ClientCheckDeps {
   hasAdapter: (provider: ProviderId) => boolean
   isEnabled: (provider: ProviderId) => boolean
+  /** BUG-43: why the client does not run on this system, or null. Absent: every client does. */
+  unsupportedHere?: (provider: ProviderId) => string | null
   displayName: (provider: ProviderId) => string
   gates: (provider: ProviderId) => CapabilityGates
   /** Every provider Harnu has an adapter for, on or off. */
@@ -102,6 +104,8 @@ export interface ClientCheckDeps {
    * only when its first prompt runs. Absent: every client mints.
    */
   mintsSessionId?: (provider: ProviderId) => boolean
+  /** T545 F7: whether the client takes Harnu's MCP server at launch, so a step's session gets its verbs. */
+  registersMcp: (provider: ProviderId) => boolean
 }
 
 /** {@link checkClient}'s answer: the client to stamp (none for the default), or the refusal. */
@@ -146,6 +150,16 @@ export function checkClient(
     )
   }
   const name = deps.displayName(provider)
+  // Asked before the switch: turning the client on would not help.
+  const unsupported = deps.unsupportedHere?.(provider) ?? null
+  if (unsupported !== null) {
+    return clientRefusal(
+      'CLIENT_UNSUPPORTED_HERE',
+      unsupported,
+      'Leave provider out to start on the default client. Do not retry.',
+      'No setting turns this client on here: Harnu cannot run it on this system yet.'
+    )
+  }
   if (!deps.isEnabled(provider)) {
     return clientRefusal(
       'CLIENT_DISABLED',
@@ -155,12 +169,13 @@ export function checkClient(
     )
   }
   const gates = deps.gates(provider)
-  if (req.missionId !== undefined && !gates.mcpVerbs.on) {
+  // T545 F7: a step's session reports through its step's verbs, so its client must take the server.
+  if (req.missionId !== undefined && !deps.registersMcp(provider)) {
     return clientRefusal(
       'CLIENT_NO_MCP',
-      `${name} has no Harnu verbs, so a session on it cannot work a mission step`,
+      `${name} takes no Harnu verbs, so it cannot work a mission step`,
       'Start the step on the default client, or start this session without missionId and stepId.',
-      'A session started for a step reports through the mission verbs, which this client does not get.'
+      'A session started for a step reports through the mission verbs, which this client does not take.'
     )
   }
   if (req.bootOverride?.effort !== undefined && !gates.effortField.on) {
@@ -181,6 +196,7 @@ export function checkClient(
   }
   // T545 E1 (plan D-3): such a client names its session only from the hook its first prompt fires,
   // so a session started without one would never bind, and `ok: true` would never come.
+  // Codex names it as it starts, but lists it only once a prompt ran, and that is what the ACK waits for.
   if (req.hasFirstPrompt === false && deps.mintsSessionId?.(provider) === false) {
     return clientRefusal(
       'FIRST_PROMPT_REQUIRED',

@@ -1,0 +1,341 @@
+{
+  "date": "2027-01-02T00:12:06.808Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "bare-a-local-model: the guide is not in a request": {
+      "pass": true,
+      "detail": 0
+    },
+    "bare-a-local-model: and the same after a second turn": {
+      "pass": true
+    },
+    "operator-a-local-model: the guide is once in a request": {
+      "pass": true,
+      "detail": 1
+    },
+    "operator-a-local-model: and the same after a second turn": {
+      "pass": true
+    },
+    "recipient-a-local-model: the guide is once in a request": {
+      "pass": true,
+      "detail": 1
+    },
+    "recipient-a-local-model: and the same after a second turn": {
+      "pass": true
+    },
+    "worker-a-local-model: the guide is once in a request": {
+      "pass": true,
+      "detail": 1
+    },
+    "worker-a-local-model: and the same after a second turn": {
+      "pass": true
+    },
+    "operator-before-a-local-model: the guide is once in a request": {
+      "pass": true,
+      "detail": 1
+    },
+    "operator-before-a-local-model: and the same after a second turn": {
+      "pass": true
+    }
+  },
+  "facts": {
+    "cases": {
+      "bare-a-local-model": {
+        "first": {
+          "total": 46012,
+          "instructions": 0,
+          "tools": 16738,
+          "guideTimes": 0,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "message_user": 1448,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "goals": 3307,
+            "web_search": 49
+          },
+          "items": [
+            "developer 21184 You are a coding agent running in the Codex CLI, a",
+            "developer 5079 <skills_instructions>\n## Skills\nA skill is a set o",
+            "user 1439 <environment_context>\n  <cwd>…",
+            "user 148 first bare-a-local-model"
+          ]
+        },
+        "second": {
+          "total": 46260,
+          "instructions": 0,
+          "tools": 16738,
+          "guideTimes": 0,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "message_user": 1448,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "goals": 3307,
+            "web_search": 49
+          },
+          "items": [
+            "developer 21184 You are a coding agent running in the Codex CLI, a",
+            "developer 5079 <skills_instructions>\n## Skills\nA skill is a set o",
+            "user 1439 <environment_context>\n  <cwd>…",
+            "user 148 first bare-a-local-model",
+            "assistant 97 ok",
+            "user 149 second bare-a-local-model"
+          ]
+        }
+      },
+      "operator-a-local-model": {
+        "first": {
+          "total": 225986,
+          "instructions": 0,
+          "tools": 190835,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 172222,
+            "goals": 3307,
+            "web_search": 49
+          },
+          "items": [
+            "developer 21184 You are a coding agent running in the Codex CLI, a",
+            "developer 10952 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1439 <environment_context>\n  <cwd>…",
+            "user 152 first operator-a-local-model"
+          ]
+        },
+        "second": {
+          "total": 226238,
+          "instructions": 0,
+          "tools": 190835,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 172222,
+            "goals": 3307,
+            "web_search": 49
+          },
+          "items": [
+            "developer 21184 You are a coding agent running in the Codex CLI, a",
+            "developer 10952 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1439 <environment_context>\n  <cwd>…",
+            "user 152 first operator-a-local-model",
+            "assistant 97 ok",
+            "user 153 second operator-a-local-model"
+          ]
+        },
+        "harnuAdds": 179974,
+        "toolsDefined": 1
+      },
+      "recipient-a-local-model": {
+        "first": {
+          "total": 55875,
+          "instructions": 0,
+          "tools": 24176,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 5563,
+            "goals": 3307,
+            "web_search": 49
+          },
+          "items": [
+            "developer 21184 You are a coding agent running in the Codex CLI, a",
+            "developer 7499 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1439 <environment_context>\n  <cwd>…",
+            "user 153 first recipient-a-local-model"
+          ]
+        },
+        "second": {
+          "total": 56128,
+          "instructions": 0,
+          "tools": 24176,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 5563,
+            "goals": 3307,
+            "web_search": 49
+          },
+          "items": [
+            "developer 21184 You are a coding agent running in the Codex CLI, a",
+            "developer 7499 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1439 <environment_context>\n  <cwd>…",
+            "user 153 first recipient-a-local-model",
+            "assistant 97 ok",
+            "user 154 second recipient-a-local-model"
+          ]
+        },
+        "harnuAdds": 9863,
+        "toolsDefined": 1
+      },
+      "worker-a-local-model": {
+        "first": {
+          "total": 66763,
+          "instructions": 0,
+          "tools": 33846,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 15233,
+            "goals": 3307,
+            "web_search": 49
+          },
+          "items": [
+            "developer 21184 You are a coding agent running in the Codex CLI, a",
+            "developer 8720 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1439 <environment_context>\n  <cwd>…",
+            "user 150 first worker-a-local-model"
+          ]
+        },
+        "second": {
+          "total": 67013,
+          "instructions": 0,
+          "tools": 33846,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 15233,
+            "goals": 3307,
+            "web_search": 49
+          },
+          "items": [
+            "developer 21184 You are a coding agent running in the Codex CLI, a",
+            "developer 8720 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1439 <environment_context>\n  <cwd>…",
+            "user 150 first worker-a-local-model",
+            "assistant 97 ok",
+            "user 151 second worker-a-local-model"
+          ]
+        },
+        "harnuAdds": 20751,
+        "toolsDefined": 1
+      },
+      "operator-before-a-local-model": {
+        "first": {
+          "total": 392457,
+          "instructions": 0,
+          "tools": 190835,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 172222,
+            "goals": 3307,
+            "web_search": 49
+          },
+          "items": [
+            "developer 21184 You are a coding agent running in the Codex CLI, a",
+            "developer 177416 <!-- harnu-features v222 (2027-01-01) -->\n\n# You a",
+            "user 1439 <environment_context>\n  <cwd>…",
+            "user 159 first operator-before-a-local-model"
+          ]
+        },
+        "second": {
+          "total": 392716,
+          "instructions": 0,
+          "tools": 190835,
+          "guideTimes": 1,
+          "byTool": {
+            "exec_command": 1529,
+            "write_stdin": 784,
+            "list_mcp_resources": 628,
+            "list_mcp_resource_templates": 717,
+            "read_mcp_resource": 526,
+            "message_user": 1448,
+            "view_image": 371,
+            "list_agent_models": 299,
+            "multi_agent_v1": 8942,
+            "mcp__harnu": 172222,
+            "goals": 3307,
+            "web_search": 49
+          },
+          "items": [
+            "developer 21184 You are a coding agent running in the Codex CLI, a",
+            "developer 177416 <!-- harnu-features v222 (2027-01-01) -->\n\n# You a",
+            "user 1439 <environment_context>\n  <cwd>…",
+            "user 159 first operator-before-a-local-model",
+            "assistant 97 ok",
+            "user 160 second operator-before-a-local-model"
+          ]
+        }
+      }
+    },
+    "catalog": [
+      ["gpt-6.3-astra", true, "code_mode_only"],
+      ["gpt-6.2-sol", true, "code_mode_only"],
+      ["gpt-6.2-astra", true, "code_mode_only"],
+      ["gpt-6-astra", true, "code_mode_only"],
+      ["gpt-6.1-sol", true, "code_mode_only"],
+      ["gpt-6.1-terra", true, "code_mode_only"],
+      ["gpt-6-sol", true, "code_mode_only"],
+      ["gpt-6-luna", true, "code_mode_only"],
+      ["gpt-5.6-sol", true, "code_mode_only"],
+      ["gpt-5.6-terra", true, "code_mode_only"],
+      ["gpt-5.6-luna", true, "code_mode_only"],
+      ["gpt-daybreak-blue-latest", true, "code_mode_only"],
+      ["gpt-daybreak-red-latest", true, "code_mode_only"],
+      ["gpt-5.5", true, null],
+      ["codex-auto-review", true, "code_mode_only"]
+    ],
+    "verbs": 88
+  }
+}

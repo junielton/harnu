@@ -1,0 +1,1537 @@
+{
+  "date": "2027-01-01T22:43:29.597Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "O a session with no option runs a turn": {
+      "pass": true,
+      "detail": {
+        "args": [],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      }
+    },
+    "O --no-alt-screen keeps the terminal on its normal screen, and changes nothing else": {
+      "pass": true,
+      "detail": {
+        "args": ["--no-alt-screen"],
+        "alternateScreen": false,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      }
+    },
+    "O --search (search) has no effect": {
+      "pass": true,
+      "detail": {
+        "args": ["--search"],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      }
+    },
+    "O --profile (profile) has no effect": {
+      "pass": true,
+      "detail": {
+        "args": ["--profile", "loud"],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      }
+    },
+    "O --model (model) has no effect": {
+      "pass": true,
+      "detail": {
+        "args": ["--model", "flag-model"],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      }
+    },
+    "O -c (config) has no effect": {
+      "pass": true,
+      "detail": {
+        "args": ["-c", "model_verbosity=\"low\""],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      }
+    },
+    "O --enable (enable) has no effect": {
+      "pass": true,
+      "detail": {
+        "args": ["--enable", "goals"],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      }
+    },
+    "O --strict-config (strict) has no effect": {
+      "pass": true,
+      "detail": {
+        "args": ["--strict-config"],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      }
+    },
+    "O --dangerously-bypass-hook-trust (hook-trust) has no effect": {
+      "pass": true,
+      "detail": {
+        "args": ["--dangerously-bypass-hook-trust"],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      }
+    },
+    "O --add-dir (add-dir) ends the terminal": {
+      "pass": true,
+      "detail": {
+        "args": ["--add-dir", "$HOME_O"],
+        "ended": "1",
+        "says": "Error: --add-dir is not supported with --remote. Configure additional workspace roots on the server."
+      }
+    },
+    "O --sandbox (sandbox) ends the terminal": {
+      "pass": true,
+      "detail": {
+        "args": ["--sandbox", "danger-full-access"],
+        "alternateScreen": true,
+        "turn": null,
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      }
+    },
+    "O --ask-for-approval (approval) ends the terminal": {
+      "pass": true,
+      "detail": {
+        "args": ["--ask-for-approval", "never"],
+        "alternateScreen": true,
+        "turn": null,
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      }
+    },
+    "O --approve-for-me (approve-for-me) ends the terminal": {
+      "pass": true,
+      "detail": {
+        "args": ["--approve-for-me"],
+        "alternateScreen": true,
+        "turn": null,
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      }
+    },
+    "O --dangerously-bypass-approvals-and-sandbox (bypass) ends the terminal": {
+      "pass": true,
+      "detail": {
+        "args": ["--dangerously-bypass-approvals-and-sandbox"],
+        "alternateScreen": true,
+        "turn": null,
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      }
+    },
+    "O -c (config-sandbox) ends the terminal": {
+      "pass": true,
+      "detail": {
+        "args": ["-c", "sandbox_mode=\"danger-full-access\""],
+        "alternateScreen": false,
+        "turn": null,
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      }
+    },
+    "O --no-daemon (no-daemon) ends the terminal": {
+      "pass": true,
+      "detail": {
+        "args": ["--no-daemon"],
+        "ended": "1",
+        "says": "ERROR: --no-daemon cannot be used with --remote."
+      }
+    },
+    "O --worktree (worktree) ends the terminal": {
+      "pass": true,
+      "detail": {
+        "args": ["--worktree"],
+        "ended": "1",
+        "says": "Error: `--worktree` supports new interactive sessions, `codex fork`, `codex exec`, and `codex exec fork`"
+      }
+    },
+    "O --an-option-codex-dropped (gone) ends the terminal": {
+      "pass": true,
+      "detail": {
+        "args": ["--an-option-codex-dropped"],
+        "ended": "2",
+        "says": "error: unexpected argument '--an-option-codex-dropped' found"
+      }
+    },
+    "K a resume that sends no choice keeps the posture and effort": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": "high"
+      }
+    },
+    "K a fork that sends no choice keeps the posture, and its effort is the config’s again": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "K a posture sent with a resume replaces a read-only one": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O/proj",
+        "approval": "never",
+        "sandbox": "danger-full-access",
+        "model": "spike-mock",
+        "effort": "low"
+      }
+    },
+    "N Codex alone forgets the posture of a session with no turn": {
+      "pass": true,
+      "detail": {
+        "started": ["readOnly", "on-request"],
+        "bare": ["dangerFullAccess", "never"],
+        "named": ["readOnly", "on-request"],
+        "after": ["readOnly", "on-request"]
+      }
+    },
+    "N a posture sent with a resume is saved": {
+      "pass": true,
+      "detail": {
+        "started": ["readOnly", "on-request"],
+        "bare": ["dangerFullAccess", "never"],
+        "named": ["readOnly", "on-request"],
+        "after": ["readOnly", "on-request"]
+      }
+    },
+    "N thread/turns/list answers for a thread no server has open": {
+      "pass": true
+    },
+    "N a Read only session opened again before its first message is Read only": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": "high"
+      }
+    },
+    "N also after Harnu was restarted": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "N a copy of such a session is Read only, opened again too": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "N Codex alone opens an Ask session with the sandbox of the config, with a turn too": {
+      "pass": true,
+      "detail": {
+        "again": {
+          "cwd": "$HOME_O-blank/proj",
+          "approval": "on-request",
+          "sandbox": "workspace-write",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "bare": ["dangerFullAccess", "on-request"]
+      }
+    },
+    "N Harnu opens it with its own sandbox": {
+      "pass": true,
+      "detail": {
+        "again": {
+          "cwd": "$HOME_O-blank/proj",
+          "approval": "on-request",
+          "sandbox": "workspace-write",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "bare": ["dangerFullAccess", "on-request"]
+      }
+    },
+    "N also with a turn, in a copy, after a restart": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "workspace-write",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "N Harnu says so when it cannot note what a session may do": {
+      "pass": true,
+      "detail": ["clients.notice.notNotedTitle", "clients.notice.notNotedTitle"]
+    },
+    "N Ask session Harnu could not note does not come back with full access, nor does a copy": {
+      "pass": true,
+      "detail": {
+        "t": {
+          "cwd": "$HOME_O-blank/proj",
+          "approval": "on-request",
+          "sandbox": "workspace-write",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "ofCopy": {
+          "cwd": "$HOME_O-blank/proj",
+          "approval": "on-request",
+          "sandbox": "workspace-write",
+          "model": "spike-mock",
+          "effort": null
+        }
+      }
+    },
+    "N an agent’s session Harnu could not note does not come back with full access, nor does a copy": {
+      "pass": true,
+      "detail": {
+        "t": {
+          "cwd": "$HOME_O-blank/proj",
+          "approval": "on-request",
+          "sandbox": "workspace-write",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "ofCopy": {
+          "cwd": "$HOME_O-blank/proj",
+          "approval": "on-request",
+          "sandbox": "workspace-write",
+          "model": "spike-mock",
+          "effort": null
+        }
+      }
+    },
+    "N and the operator is told": {
+      "pass": true,
+      "detail": [
+        "clients.notice.fullAccessTakenTitle",
+        "clients.notice.fullAccessTakenTitle",
+        "clients.notice.fullAccessTakenTitle",
+        "clients.notice.fullAccessTakenTitle"
+      ]
+    },
+    "N while the notes cannot be read a session opens Read only, and the file stays": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "N one started with no choice keeps what the config said then": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "never",
+        "sandbox": "danger-full-access",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "N one Harnu knows nothing of is opened Read only": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "N a /permissions chosen before the first message stays": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "N the conversation of /new left empty keeps what it may do: read-only": {
+      "pass": true,
+      "detail": {
+        "known": true,
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "N the conversation of /new left empty keeps what it may do: ask": {
+      "pass": true,
+      "detail": {
+        "known": true,
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "workspace-write",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "N the conversation of /new left empty keeps what it may do: no posture": {
+      "pass": true,
+      "detail": {
+        "known": true,
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "never",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "N a conversation of /fork with a message keeps Ask when the config changes": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "workspace-write",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "N a conversation of /new with a message keeps Ask when the config changes": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "workspace-write",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "N /new in a Read only session opened again stays Read only: its posture is in Harnu’s note": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      }
+    },
+    "N /new in a Read only session opened again stays Read only: it has a turn by now": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      }
+    },
+    "N /new in a Read only session opened again stays Read only: a copy": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      }
+    },
+    "N /new in a Read only session opened again stays Read only: Harnu knows nothing of it": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      }
+    },
+    "N and in one that can write, /new does write: the check can tell": {
+      "pass": true
+    },
+    "N a Read only session in an untrusted folder opens again Read only": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/strange",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "N one that can write is not opened in a folder Codex does not trust": {
+      "pass": true,
+      "detail": "Codex CLI does not trust $HOME_O-blank/strange yet, so Harnu did not start the session. Open a terminal in that folder, run \"codex\" once and answer its question, then start the session again."
+    },
+    "N no folder was saved as trusted": {
+      "pass": true,
+      "detail": ["[projects.\"$HOME_O-blank/proj\"]"]
+    },
+    "N a saved Read only counts for a session started before the probe": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "N a saved or named Bypass does not widen it, nor its /new": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      }
+    },
+    "P default_permissions wins over sandbox_mode": {
+      "pass": true,
+      "detail": {
+        ":danger-full-access": {
+          "sandbox": {
+            "type": "dangerFullAccess"
+          },
+          "approval": "never",
+          "readOnlySent": "readOnly"
+        },
+        ":read-only": {
+          "sandbox": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "approval": "never",
+          "readOnlySent": "readOnly"
+        },
+        ":workspace": {
+          "sandbox": {
+            "type": "workspaceWrite",
+            "writableRoots": [],
+            "networkAccess": false,
+            "excludeTmpdirEnvVar": false,
+            "excludeSlashTmp": false
+          },
+          "approval": "never",
+          "readOnlySent": "readOnly"
+        },
+        ":workspace with sandbox_workspace_write": {
+          "sandbox": {
+            "type": "workspaceWrite",
+            "writableRoots": [],
+            "networkAccess": false,
+            "excludeTmpdirEnvVar": false,
+            "excludeSlashTmp": false
+          },
+          "approval": "never",
+          "readOnlySent": "readOnly"
+        }
+      }
+    },
+    "P approval_policy counts beside it": {
+      "pass": true,
+      "detail": {
+        ":danger-full-access": {
+          "sandbox": {
+            "type": "dangerFullAccess"
+          },
+          "approval": "never",
+          "readOnlySent": "readOnly"
+        },
+        ":read-only": {
+          "sandbox": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "approval": "never",
+          "readOnlySent": "readOnly"
+        },
+        ":workspace": {
+          "sandbox": {
+            "type": "workspaceWrite",
+            "writableRoots": [],
+            "networkAccess": false,
+            "excludeTmpdirEnvVar": false,
+            "excludeSlashTmp": false
+          },
+          "approval": "never",
+          "readOnlySent": "readOnly"
+        },
+        ":workspace with sandbox_workspace_write": {
+          "sandbox": {
+            "type": "workspaceWrite",
+            "writableRoots": [],
+            "networkAccess": false,
+            "excludeTmpdirEnvVar": false,
+            "excludeSlashTmp": false
+          },
+          "approval": "never",
+          "readOnlySent": "readOnly"
+        }
+      }
+    },
+    "P sandbox_workspace_write does not count beside it": {
+      "pass": true,
+      "detail": {
+        ":danger-full-access": {
+          "sandbox": {
+            "type": "dangerFullAccess"
+          },
+          "approval": "never",
+          "readOnlySent": "readOnly"
+        },
+        ":read-only": {
+          "sandbox": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "approval": "never",
+          "readOnlySent": "readOnly"
+        },
+        ":workspace": {
+          "sandbox": {
+            "type": "workspaceWrite",
+            "writableRoots": [],
+            "networkAccess": false,
+            "excludeTmpdirEnvVar": false,
+            "excludeSlashTmp": false
+          },
+          "approval": "never",
+          "readOnlySent": "readOnly"
+        },
+        ":workspace with sandbox_workspace_write": {
+          "sandbox": {
+            "type": "workspaceWrite",
+            "writableRoots": [],
+            "networkAccess": false,
+            "excludeTmpdirEnvVar": false,
+            "excludeSlashTmp": false
+          },
+          "approval": "never",
+          "readOnlySent": "readOnly"
+        }
+      }
+    },
+    "P a posture Harnu sends wins over it": {
+      "pass": true,
+      "detail": {
+        ":danger-full-access": {
+          "sandbox": {
+            "type": "dangerFullAccess"
+          },
+          "approval": "never",
+          "readOnlySent": "readOnly"
+        },
+        ":read-only": {
+          "sandbox": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "approval": "never",
+          "readOnlySent": "readOnly"
+        },
+        ":workspace": {
+          "sandbox": {
+            "type": "workspaceWrite",
+            "writableRoots": [],
+            "networkAccess": false,
+            "excludeTmpdirEnvVar": false,
+            "excludeSlashTmp": false
+          },
+          "approval": "never",
+          "readOnlySent": "readOnly"
+        },
+        ":workspace with sandbox_workspace_write": {
+          "sandbox": {
+            "type": "workspaceWrite",
+            "writableRoots": [],
+            "networkAccess": false,
+            "excludeTmpdirEnvVar": false,
+            "excludeSlashTmp": false
+          },
+          "approval": "never",
+          "readOnlySent": "readOnly"
+        }
+      }
+    },
+    "W a replaced value leaves an LF file’s other bytes alone": {
+      "pass": true
+    },
+    "W a file with CRLF line endings loses them all": {
+      "pass": true
+    },
+    "W a removed key takes the comments above it": {
+      "pass": true
+    },
+    "W an edit in an inline table rewrites the table and drops its comment": {
+      "pass": true
+    },
+    "W a byte order mark and a missing last line break are not kept": {
+      "pass": true
+    },
+    "W an edit against a version that is no longer on disk is refused": {
+      "pass": true,
+      "detail": {
+        "keyPath": "model",
+        "value": "b",
+        "before": "# about the model\n\nmodel   =   \"a\"   # inline\n# about the effort\nmodel_reasoning_effort = 'low'\n\n[history]   # table\npersistence = \"none\" # p\n\n[mcp_servers.x]\ncommand=\"foo\"\nenv = { TOKEN = \"<a token>\" ,  B=\"c\" }\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configVersionConflict"
+        }
+      }
+    },
+    "C the user layer is the file alone, and holds the secrets in it": {
+      "pass": true,
+      "detail": {
+        "name": {
+          "type": "user",
+          "file": "$SPIKE/codex-home/config.toml",
+          "profile": null
+        },
+        "version": "sha256:416fedcce415badc492297b5533cb958040524cfec3053f79671e40b51bf0c1e",
+        "config": {
+          "model": "a",
+          "model_reasoning_effort": "low",
+          "history": {
+            "persistence": "none"
+          },
+          "mcp_servers": {
+            "x": {
+              "command": "foo",
+              "env": {
+                "TOKEN": "<a token>",
+                "B": "c"
+              }
+            }
+          }
+        }
+      }
+    },
+    "C a file changed on disk is read again": {
+      "pass": true
+    },
+    "C a file Codex cannot parse is an error": {
+      "pass": true
+    },
+    "C Codex knows every key the Config tab shows": {
+      "pass": true,
+      "detail": ["no_such_key"]
+    }
+  },
+  "facts": {
+    "options": {
+      "search": {
+        "args": ["--search"],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      },
+      "profile": {
+        "args": ["--profile", "loud"],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      },
+      "no-alt-screen": {
+        "args": ["--no-alt-screen"],
+        "alternateScreen": false,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      },
+      "none": {
+        "args": [],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      },
+      "enable": {
+        "args": ["--enable", "goals"],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      },
+      "strict": {
+        "args": ["--strict-config"],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      },
+      "model": {
+        "args": ["--model", "flag-model"],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      },
+      "config": {
+        "args": ["-c", "model_verbosity=\"low\""],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      },
+      "add-dir": {
+        "args": ["--add-dir", "$HOME_O"],
+        "ended": "1",
+        "says": "Error: --add-dir is not supported with --remote. Configure additional workspace roots on the server."
+      },
+      "hook-trust": {
+        "args": ["--dangerously-bypass-hook-trust"],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      },
+      "approval": {
+        "args": ["--ask-for-approval", "never"],
+        "alternateScreen": true,
+        "turn": null,
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      },
+      "sandbox": {
+        "args": ["--sandbox", "danger-full-access"],
+        "alternateScreen": true,
+        "turn": null,
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      },
+      "no-daemon": {
+        "args": ["--no-daemon"],
+        "ended": "1",
+        "says": "ERROR: --no-daemon cannot be used with --remote."
+      },
+      "bypass": {
+        "args": ["--dangerously-bypass-approvals-and-sandbox"],
+        "alternateScreen": true,
+        "turn": null,
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      },
+      "approve-for-me": {
+        "args": ["--approve-for-me"],
+        "alternateScreen": true,
+        "turn": null,
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      },
+      "gone": {
+        "args": ["--an-option-codex-dropped"],
+        "ended": "2",
+        "says": "error: unexpected argument '--an-option-codex-dropped' found"
+      },
+      "worktree": {
+        "args": ["--worktree"],
+        "ended": "1",
+        "says": "Error: `--worktree` supports new interactive sessions, `codex fork`, `codex exec`, and `codex exec fork`"
+      },
+      "config-sandbox": {
+        "args": ["-c", "sandbox_mode=\"danger-full-access\""],
+        "alternateScreen": false,
+        "turn": null,
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      }
+    },
+    "writer": {
+      "replace": {
+        "keyPath": "model",
+        "value": "b",
+        "before": "# about the model\n\nmodel   =   \"a\"   # inline\n# about the effort\nmodel_reasoning_effort = 'low'\n\n[history]   # table\npersistence = \"none\" # p\n\n[mcp_servers.x]\ncommand=\"foo\"\nenv = { TOKEN = \"<a token>\" ,  B=\"c\" }\n",
+        "after": "# about the model\n\nmodel   =   \"b\"   # inline\n# about the effort\nmodel_reasoning_effort = 'low'\n\n[history]   # table\npersistence = \"none\" # p\n\n[mcp_servers.x]\ncommand=\"foo\"\nenv = { TOKEN = \"<a token>\" ,  B=\"c\" }\n"
+      },
+      "crlf": {
+        "keyPath": "model",
+        "value": "b",
+        "before": "# about the model\r\n\r\nmodel   =   \"a\"   # inline\r\n# about the effort\r\nmodel_reasoning_effort = 'low'\r\n\r\n[history]   # table\r\npersistence = \"none\" # p\r\n\r\n[mcp_servers.x]\r\ncommand=\"foo\"\r\nenv = { TOKEN = \"<a token>\" ,  B=\"c\" }\r\n",
+        "after": "# about the model\n\nmodel   =   \"b\"   # inline\n# about the effort\nmodel_reasoning_effort = 'low'\n\n[history]   # table\npersistence = \"none\" # p\n\n[mcp_servers.x]\ncommand=\"foo\"\nenv = { TOKEN = \"<a token>\" ,  B=\"c\" }\n"
+      },
+      "remove": {
+        "keyPath": "model",
+        "value": null,
+        "before": "# about the model\n\nmodel   =   \"a\"   # inline\n# about the effort\nmodel_reasoning_effort = 'low'\n\n[history]   # table\npersistence = \"none\" # p\n\n[mcp_servers.x]\ncommand=\"foo\"\nenv = { TOKEN = \"<a token>\" ,  B=\"c\" }\n",
+        "after": "# about the effort\nmodel_reasoning_effort = 'low'\n\n[history]   # table\npersistence = \"none\" # p\n\n[mcp_servers.x]\ncommand=\"foo\"\nenv = { TOKEN = \"<a token>\" ,  B=\"c\" }\n"
+      },
+      "inline": {
+        "keyPath": "history.persistence",
+        "value": "save-all",
+        "before": "history = { persistence = \"none\", max_bytes = 4 } # mine\n",
+        "after": "[history ]\npersistence = \"save-all\"\nmax_bytes = 4\n"
+      },
+      "ends": {
+        "keyPath": "model",
+        "value": "b",
+        "before": "﻿model = \"a\"",
+        "after": "model = \"b\"\n"
+      },
+      "stale": {
+        "keyPath": "model",
+        "value": "b",
+        "before": "# about the model\n\nmodel   =   \"a\"   # inline\n# about the effort\nmodel_reasoning_effort = 'low'\n\n[history]   # table\npersistence = \"none\" # p\n\n[mcp_servers.x]\ncommand=\"foo\"\nenv = { TOKEN = \"<a token>\" ,  B=\"c\" }\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configVersionConflict"
+        }
+      },
+      "type model": {
+        "keyPath": "model",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configValidationError"
+        }
+      },
+      "type model_reasoning_effort": {
+        "keyPath": "model_reasoning_effort",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configValidationError"
+        }
+      },
+      "type model_reasoning_summary": {
+        "keyPath": "model_reasoning_summary",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configValidationError"
+        }
+      },
+      "type model_verbosity": {
+        "keyPath": "model_verbosity",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configValidationError"
+        }
+      },
+      "type history.persistence": {
+        "keyPath": "history.persistence",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configValidationError"
+        }
+      },
+      "type check_for_update_on_startup": {
+        "keyPath": "check_for_update_on_startup",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configValidationError"
+        }
+      },
+      "type approval_policy": {
+        "keyPath": "approval_policy",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configValidationError"
+        }
+      },
+      "type approvals_reviewer": {
+        "keyPath": "approvals_reviewer",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configValidationError"
+        }
+      },
+      "type default_permissions": {
+        "keyPath": "default_permissions",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configValidationError"
+        }
+      },
+      "type sandbox_mode": {
+        "keyPath": "sandbox_mode",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configValidationError"
+        }
+      },
+      "type sandbox_workspace_write.network_access": {
+        "keyPath": "sandbox_workspace_write.network_access",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configValidationError"
+        }
+      },
+      "type sandbox_workspace_write.writable_roots": {
+        "keyPath": "sandbox_workspace_write.writable_roots",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configValidationError"
+        }
+      },
+      "type web_search": {
+        "keyPath": "web_search",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configValidationError"
+        }
+      },
+      "type hide_agent_reasoning": {
+        "keyPath": "hide_agent_reasoning",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configValidationError"
+        }
+      },
+      "type tui.notifications": {
+        "keyPath": "tui.notifications",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configValidationError"
+        }
+      },
+      "type tui.alternate_screen": {
+        "keyPath": "tui.alternate_screen",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "unchanged",
+        "refused": {
+          "config_write_error_code": "configValidationError"
+        }
+      },
+      "type no_such_key": {
+        "keyPath": "no_such_key",
+        "value": 5,
+        "before": "model = \"a\"\n",
+        "after": "model = \"a\"\nno_such_key = 5\n"
+      }
+    },
+    "kept": {
+      "began": {
+        "cwd": "$HOME_O/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": "high"
+      },
+      "kept": {
+        "cwd": "$HOME_O/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": "high"
+      },
+      "copy": {
+        "cwd": "$HOME_O/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null
+      },
+      "widened": {
+        "cwd": "$HOME_O/proj",
+        "approval": "never",
+        "sandbox": "danger-full-access",
+        "model": "spike-mock",
+        "effort": "low"
+      }
+    },
+    "blank": {
+      "started": ["readOnly", "on-request"],
+      "bare": ["dangerFullAccess", "never"],
+      "named": ["readOnly", "on-request"],
+      "after": ["readOnly", "on-request"]
+    },
+    "ask": {
+      "again": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "workspace-write",
+        "model": "spike-mock",
+        "effort": null
+      },
+      "bare": ["dangerFullAccess", "on-request"]
+    },
+    "newLeftEmpty": {
+      "read-only": {
+        "known": true,
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null
+      },
+      "ask": {
+        "known": true,
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "workspace-write",
+        "model": "spike-mock",
+        "effort": null
+      },
+      "no posture": {
+        "known": true,
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "never",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "leftWithTurn": {
+      "/fork": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "workspace-write",
+        "model": "spike-mock",
+        "effort": null
+      },
+      "/new": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "workspace-write",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "newAfterReopen": {
+      "its posture is in Harnu’s note": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      },
+      "it has a turn by now": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      },
+      "a copy": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      },
+      "Harnu knows nothing of it": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
+        "model": "spike-mock",
+        "effort": null,
+        "wrote": false
+      }
+    },
+    "permissions": {
+      ":danger-full-access": {
+        "sandbox": {
+          "type": "dangerFullAccess"
+        },
+        "approval": "never",
+        "readOnlySent": "readOnly"
+      },
+      ":read-only": {
+        "sandbox": {
+          "type": "readOnly",
+          "networkAccess": false
+        },
+        "approval": "never",
+        "readOnlySent": "readOnly"
+      },
+      ":workspace": {
+        "sandbox": {
+          "type": "workspaceWrite",
+          "writableRoots": [],
+          "networkAccess": false,
+          "excludeTmpdirEnvVar": false,
+          "excludeSlashTmp": false
+        },
+        "approval": "never",
+        "readOnlySent": "readOnly"
+      },
+      ":workspace with sandbox_workspace_write": {
+        "sandbox": {
+          "type": "workspaceWrite",
+          "writableRoots": [],
+          "networkAccess": false,
+          "excludeTmpdirEnvVar": false,
+          "excludeSlashTmp": false
+        },
+        "approval": "never",
+        "readOnlySent": "readOnly"
+      }
+    }
+  }
+}

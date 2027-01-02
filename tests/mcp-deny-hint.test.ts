@@ -123,6 +123,21 @@ describe('shapeDenial (T44 S1 — errors that steer)', () => {
     expect(d!.message).toMatch(/outside Harnu/i)
   })
 
+  it('RECIPIENT_CANNOT_RECEIVE names Restart session only where that brings the tool back', () => {
+    const told = (why: string): string[] =>
+      shapeDenial(`RECIPIENT_CANNOT_RECEIVE: Codex CLI | ${why}`)!.nextActions.map((a) => a.do)
+    const [restart, ...others] = told('moved')
+    expect(restart).toMatch(/ask the operator to quit Codex CLI .* Restart session/)
+    // After /fork or /resume the row moves with no prompt sent: where the terminal was at the end counts.
+    expect(restart).toMatch(
+      /If the terminal was still in the other conversation when they quit, they open the first conversation from its own row/
+    )
+    expect(restart).not.toMatch(/If a prompt was sent/)
+    expect(others.join()).toMatch(/create_session.*notify/)
+    for (const why of ['no-tool', 'tool-lost', 'no-read', 'no-delivery', 'client-off'])
+      expect(told(why).join()).not.toMatch(/Restart session/)
+  })
+
   it("RECIPIENT_OPERATOR_OWNED → steers to notify or a session of the agent's own", () => {
     const d = shapeDenial('RECIPIENT_OPERATOR_OWNED')
     expect(d).not.toBeNull()

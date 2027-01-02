@@ -1,0 +1,834 @@
+{
+  "date": "2027-01-01T22:52:31.949Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "G: the next request begins with all of the one before": {
+      "pass": true,
+      "detail": {
+        "sameTools": true,
+        "itemsKept": 4,
+        "of": 4,
+        "sameKey": true
+      }
+    },
+    "T: tool_search finds the tool that was meant": {
+      "pass": true,
+      "detail": {
+        "get fleet sessions across folders": {
+          "chars": 17362,
+          "found": true,
+          "names": [
+            "\"name\":\"mcp__harnu\"",
+            "\"name\":\"get_fleet\"",
+            "\"name\":\"list_workers\"",
+            "\"name\":\"list_automations\"",
+            "\"name\":\"orchestrator_arm\"",
+            "\"name\":\"message_session\"",
+            "\"name\":\"browser_eval\"",
+            "\"name\":\"mission_add_milestone\"",
+            "\"name\":\"mission_set_blocker\""
+          ],
+          "says": "{\"type\":\"tool_search_output\",\"id\":\"tso_01a2d374-0d21-7872-9cd4-38d94f9f9253\",\"call_id\":\"call_18\",\"status\":\"completed\",\"execution\":\"client\",\"tools\":[{\"type\":\"namespace\",\"name\":\"mcp__harnu\",\"description\":\"You are talking to **Harnu** (harnu.dev), a desktop session manager for Claude Code.\\nThese `mcp_"
+        },
+        "memory read project memory": {
+          "chars": 9675,
+          "found": true,
+          "names": [
+            "\"name\":\"mcp__harnu\"",
+            "\"name\":\"memory_read\"",
+            "\"name\":\"memory_query\"",
+            "\"name\":\"memory_append\"",
+            "\"name\":\"delete_automation\"",
+            "\"name\":\"list_workers\"",
+            "\"name\":\"guide_long\"",
+            "\"name\":\"guide_read\"",
+            "\"name\":\"guide_plain\""
+          ],
+          "says": "{\"type\":\"tool_search_output\",\"id\":\"tso_01a2d374-0d5d-7233-a706-e86783735cd4\",\"call_id\":\"call_28\",\"status\":\"completed\",\"execution\":\"client\",\"tools\":[{\"type\":\"namespace\",\"name\":\"mcp__harnu\",\"description\":\"You are talking to **Harnu** (harnu.dev), a desktop session manager for Claude Code.\\nThese `mcp_"
+        },
+        "create a worktree": {
+          "chars": 21756,
+          "found": true,
+          "names": [
+            "\"name\":\"goals\"",
+            "\"name\":\"create_goal\"",
+            "\"name\":\"mcp__harnu\"",
+            "\"name\":\"create_worktree\"",
+            "\"name\":\"create_worker\"",
+            "\"name\":\"archive_card\"",
+            "\"name\":\"create_card\"",
+            "\"name\":\"mission_attach\"",
+            "\"name\":\"mission_create\"",
+            "\"name\":\"browser_console\""
+          ],
+          "says": "{\"type\":\"tool_search_output\",\"id\":\"tso_01a2d374-0d95-7502-b192-97d2f1fe104d\",\"call_id\":\"call_38\",\"status\":\"completed\",\"execution\":\"client\",\"tools\":[{\"type\":\"namespace\",\"name\":\"goals\",\"description\":\"Tools in the goals namespace.\",\"tools\":[{\"type\":\"function\",\"name\":\"create_goal\",\"description\":\"Create "
+        },
+        "browser screenshot": {
+          "chars": 26852,
+          "found": true,
+          "names": [
+            "\"name\":\"mcp__harnu\"",
+            "\"name\":\"create_card\"",
+            "\"name\":\"update_card\"",
+            "\"name\":\"browser_open\"",
+            "\"name\":\"browser_screenshot\"",
+            "\"name\":\"browser_console\"",
+            "\"name\":\"browser_snapshot\"",
+            "\"name\":\"browser_navigate\"",
+            "\"name\":\"browser_network\""
+          ],
+          "says": "{\"type\":\"tool_search_output\",\"id\":\"tso_01a2d374-0dec-7080-8d63-40fef575e9e5\",\"call_id\":\"call_47\",\"status\":\"completed\",\"execution\":\"client\",\"tools\":[{\"type\":\"namespace\",\"name\":\"mcp__harnu\",\"description\":\"You are talking to **Harnu** (harnu.dev), a desktop session manager for Claude Code.\\nThese `mcp_"
+        },
+        "mission log note": {
+          "chars": 19436,
+          "found": true,
+          "names": [
+            "\"name\":\"mcp__harnu\"",
+            "\"name\":\"mission_log\"",
+            "\"name\":\"mission_set_done_when\"",
+            "\"name\":\"mission_settle_ac\"",
+            "\"name\":\"mission_get\"",
+            "\"name\":\"browser_console\"",
+            "\"name\":\"browser_fill\"",
+            "\"name\":\"mission_add_milestone\"",
+            "\"name\":\"mission_link\""
+          ],
+          "says": "{\"type\":\"tool_search_output\",\"id\":\"tso_01a2d374-0e1c-7a01-9a3d-53904e52e68a\",\"call_id\":\"call_54\",\"status\":\"completed\",\"execution\":\"client\",\"tools\":[{\"type\":\"namespace\",\"name\":\"mcp__harnu\",\"description\":\"You are talking to **Harnu** (harnu.dev), a desktop session manager for Claude Code.\\nThese `mcp_"
+        },
+        "open a markdown file in the viewer": {
+          "chars": 26457,
+          "found": true,
+          "names": [
+            "\"name\":\"mcp__harnu\"",
+            "\"name\":\"open_file\"",
+            "\"name\":\"browser_upload\"",
+            "\"name\":\"browser_open\"",
+            "\"name\":\"browser_download\"",
+            "\"name\":\"your_move\"",
+            "\"name\":\"draw_canvas\"",
+            "\"name\":\"view_canvas\"",
+            "\"name\":\"browser_set_data\""
+          ],
+          "says": "{\"type\":\"tool_search_output\",\"id\":\"tso_01a2d374-0e62-75c2-a4cf-f876d8ffcfec\",\"call_id\":\"call_63\",\"status\":\"completed\",\"execution\":\"client\",\"tools\":[{\"type\":\"namespace\",\"name\":\"mcp__harnu\",\"description\":\"You are talking to **Harnu** (harnu.dev), a desktop session manager for Claude Code.\\nThese `mcp_"
+        }
+      }
+    },
+    "P: and each topic of the guide whole": {
+      "pass": true,
+      "detail": []
+    },
+    "P: a limited profile reads its project": {
+      "pass": true,
+      "detail": "{\"type\":\"function_call_output\",\"id\":\"fco_01a2d374-0c3f-7072-944c-5dfb6576a86c\",\"call_id\":\"call_5\",\"output\":\"Chunk ID: e25ce5\\nWall time: 0.0000 seconds\\nProcess exited with code 0\\nOriginal token count: 2\\nOutput:\\nhello\\n\"}"
+    },
+    "P: and not a file of Harnu outside it": {
+      "pass": true,
+      "detail": "{\"type\":\"function_call_output\",\"id\":\"fco_01a2d374-0c96-7301-a39e-1475cf53440d\",\"call_id\":\"call_9\",\"output\":\"Chunk ID: 970241\\nWall time: 0.0000 seconds\\nProcess exited with code 1\\nOriginal token count: 41\\nOutput:\\ncat: $OUTSIDE"
+    },
+    "P: but it reads the same text as an MCP resource": {
+      "pass": true,
+      "detail": "{\"type\":\"function_call_output\",\"id\":\"fco_01a2d374-0cf9-7de2-81e6-7a560c18559d\",\"call_id\":\"call_14\",\"output\":\"{\\\"server\\\":\\\"harnu\\\",\\\"uri\\\":\\\"harnu://guide/topic\\\",\\\"contents\\\":[{\\\"uri\\\":\\\"harnu://guide/topic\\\",\\\"text\\\":\\\"TOPIC-BEGIN <!-- harnu-features v222 (2027-01-01) -->\\\\n\\\\n# You are running in"
+    },
+    "R read-only: each topic of the guide is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "calls": {
+          "chars": 4389,
+          "whole": true,
+          "asked": []
+        },
+        "codex": {
+          "chars": 5487,
+          "whole": true,
+          "asked": []
+        },
+        "sessions": {
+          "chars": 19181,
+          "whole": true,
+          "asked": []
+        },
+        "messages": {
+          "chars": 11529,
+          "whole": true,
+          "asked": []
+        },
+        "missions": {
+          "chars": 18038,
+          "whole": true,
+          "asked": []
+        },
+        "board": {
+          "chars": 6869,
+          "whole": true,
+          "asked": []
+        },
+        "files": {
+          "chars": 5796,
+          "whole": true,
+          "asked": []
+        },
+        "canvas": {
+          "chars": 11551,
+          "whole": true,
+          "asked": []
+        },
+        "walks": {
+          "chars": 11171,
+          "whole": true,
+          "asked": []
+        },
+        "browser": {
+          "chars": 21290,
+          "whole": true,
+          "asked": []
+        },
+        "terminals": {
+          "chars": 11168,
+          "whole": true,
+          "asked": []
+        },
+        "automations": {
+          "chars": 16501,
+          "whole": true,
+          "asked": []
+        },
+        "cleanup": {
+          "chars": 14953,
+          "whole": true,
+          "asked": []
+        },
+        "lessons": {
+          "chars": 2802,
+          "whole": true,
+          "asked": []
+        },
+        "orchestrator": {
+          "chars": 2568,
+          "whole": true,
+          "asked": []
+        }
+      }
+    },
+    "R ask: each topic of the guide is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "calls": {
+          "chars": 4390,
+          "whole": true,
+          "asked": []
+        },
+        "codex": {
+          "chars": 5488,
+          "whole": true,
+          "asked": []
+        },
+        "sessions": {
+          "chars": 19182,
+          "whole": true,
+          "asked": []
+        },
+        "messages": {
+          "chars": 11529,
+          "whole": true,
+          "asked": []
+        },
+        "missions": {
+          "chars": 18038,
+          "whole": true,
+          "asked": []
+        },
+        "board": {
+          "chars": 6869,
+          "whole": true,
+          "asked": []
+        },
+        "files": {
+          "chars": 5796,
+          "whole": true,
+          "asked": []
+        },
+        "canvas": {
+          "chars": 11551,
+          "whole": true,
+          "asked": []
+        },
+        "walks": {
+          "chars": 11171,
+          "whole": true,
+          "asked": []
+        },
+        "browser": {
+          "chars": 21291,
+          "whole": true,
+          "asked": []
+        },
+        "terminals": {
+          "chars": 11169,
+          "whole": true,
+          "asked": []
+        },
+        "automations": {
+          "chars": 16502,
+          "whole": true,
+          "asked": []
+        },
+        "cleanup": {
+          "chars": 14953,
+          "whole": true,
+          "asked": []
+        },
+        "lessons": {
+          "chars": 2802,
+          "whole": true,
+          "asked": []
+        },
+        "orchestrator": {
+          "chars": 2568,
+          "whole": true,
+          "asked": []
+        }
+      }
+    },
+    "R read-only: file is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20494,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "R read-only: resource is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20775,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "R read-only: tool is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20481,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "R ask: file is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20494,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "R ask: resource is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20775,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "R ask: tool is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20481,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "T: and every Harnu tool by its name": {
+      "pass": true,
+      "detail": []
+    },
+    "T: a deferred tool runs when it is called": {
+      "pass": true,
+      "detail": "{\"type\":\"function_call_output\",\"id\":\"fco_01a2d374-22bf-7822-9b02-6cb3cc8fe5d8\",\"call_id\":\"call_320\",\"output\":[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0098 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"TOPIC-BEGIN <!-- harnu-features v222 (2027-01-01) -->\\n\\n# You are running inside Harnu\\n\\nThis"
+    },
+    "G: afterCompaction, the guide is there once": {
+      "pass": true,
+      "detail": {
+        "total": 212112,
+        "guideTimes": 1,
+        "items": 8
+      }
+    },
+    "G: resumed, the guide is there once": {
+      "pass": true,
+      "detail": {
+        "total": 212354,
+        "guideTimes": 1,
+        "items": 10
+      }
+    },
+    "G: forked, the guide is there once": {
+      "pass": true,
+      "detail": {
+        "total": 212690,
+        "guideTimes": 1,
+        "items": 12
+      }
+    }
+  },
+  "facts": {
+    "slug": "gpt-5.5",
+    "codeMode": false,
+    "guide": {
+      "first": {
+        "total": 211048,
+        "guideTimes": 1,
+        "items": 4
+      },
+      "second": {
+        "total": 211280,
+        "guideTimes": 1,
+        "items": 6
+      },
+      "prefix": {
+        "sameTools": true,
+        "itemsKept": 4,
+        "of": 4,
+        "sameKey": true
+      },
+      "subagentAlone": {
+        "total": 211033,
+        "guideTimes": 1,
+        "items": 4
+      },
+      "afterCompaction": {
+        "total": 212112,
+        "guideTimes": 1,
+        "items": 8
+      },
+      "resumed": {
+        "total": 212354,
+        "guideTimes": 1,
+        "items": 10
+      },
+      "forked": {
+        "total": 212690,
+        "guideTimes": 1,
+        "items": 12
+      },
+      "resumedWithOther": {
+        "total": 212587,
+        "guideTimes": 1,
+        "items": 12,
+        "other": false
+      },
+      "afterNew": {
+        "total": 46088,
+        "guideTimes": 0,
+        "items": 4,
+        "harnu": false
+      }
+    },
+    "search": {
+      "get fleet sessions across folders": {
+        "chars": 17362,
+        "found": true,
+        "names": [
+          "\"name\":\"mcp__harnu\"",
+          "\"name\":\"get_fleet\"",
+          "\"name\":\"list_workers\"",
+          "\"name\":\"list_automations\"",
+          "\"name\":\"orchestrator_arm\"",
+          "\"name\":\"message_session\"",
+          "\"name\":\"browser_eval\"",
+          "\"name\":\"mission_add_milestone\"",
+          "\"name\":\"mission_set_blocker\""
+        ],
+        "says": "{\"type\":\"tool_search_output\",\"id\":\"tso_01a2d374-0d21-7872-9cd4-38d94f9f9253\",\"call_id\":\"call_18\",\"status\":\"completed\",\"execution\":\"client\",\"tools\":[{\"type\":\"namespace\",\"name\":\"mcp__harnu\",\"description\":\"You are talking to **Harnu** (harnu.dev), a desktop session manager for Claude Code.\\nThese `mcp_"
+      },
+      "memory read project memory": {
+        "chars": 9675,
+        "found": true,
+        "names": [
+          "\"name\":\"mcp__harnu\"",
+          "\"name\":\"memory_read\"",
+          "\"name\":\"memory_query\"",
+          "\"name\":\"memory_append\"",
+          "\"name\":\"delete_automation\"",
+          "\"name\":\"list_workers\"",
+          "\"name\":\"guide_long\"",
+          "\"name\":\"guide_read\"",
+          "\"name\":\"guide_plain\""
+        ],
+        "says": "{\"type\":\"tool_search_output\",\"id\":\"tso_01a2d374-0d5d-7233-a706-e86783735cd4\",\"call_id\":\"call_28\",\"status\":\"completed\",\"execution\":\"client\",\"tools\":[{\"type\":\"namespace\",\"name\":\"mcp__harnu\",\"description\":\"You are talking to **Harnu** (harnu.dev), a desktop session manager for Claude Code.\\nThese `mcp_"
+      },
+      "create a worktree": {
+        "chars": 21756,
+        "found": true,
+        "names": [
+          "\"name\":\"goals\"",
+          "\"name\":\"create_goal\"",
+          "\"name\":\"mcp__harnu\"",
+          "\"name\":\"create_worktree\"",
+          "\"name\":\"create_worker\"",
+          "\"name\":\"archive_card\"",
+          "\"name\":\"create_card\"",
+          "\"name\":\"mission_attach\"",
+          "\"name\":\"mission_create\"",
+          "\"name\":\"browser_console\""
+        ],
+        "says": "{\"type\":\"tool_search_output\",\"id\":\"tso_01a2d374-0d95-7502-b192-97d2f1fe104d\",\"call_id\":\"call_38\",\"status\":\"completed\",\"execution\":\"client\",\"tools\":[{\"type\":\"namespace\",\"name\":\"goals\",\"description\":\"Tools in the goals namespace.\",\"tools\":[{\"type\":\"function\",\"name\":\"create_goal\",\"description\":\"Create "
+      },
+      "browser screenshot": {
+        "chars": 26852,
+        "found": true,
+        "names": [
+          "\"name\":\"mcp__harnu\"",
+          "\"name\":\"create_card\"",
+          "\"name\":\"update_card\"",
+          "\"name\":\"browser_open\"",
+          "\"name\":\"browser_screenshot\"",
+          "\"name\":\"browser_console\"",
+          "\"name\":\"browser_snapshot\"",
+          "\"name\":\"browser_navigate\"",
+          "\"name\":\"browser_network\""
+        ],
+        "says": "{\"type\":\"tool_search_output\",\"id\":\"tso_01a2d374-0dec-7080-8d63-40fef575e9e5\",\"call_id\":\"call_47\",\"status\":\"completed\",\"execution\":\"client\",\"tools\":[{\"type\":\"namespace\",\"name\":\"mcp__harnu\",\"description\":\"You are talking to **Harnu** (harnu.dev), a desktop session manager for Claude Code.\\nThese `mcp_"
+      },
+      "mission log note": {
+        "chars": 19436,
+        "found": true,
+        "names": [
+          "\"name\":\"mcp__harnu\"",
+          "\"name\":\"mission_log\"",
+          "\"name\":\"mission_set_done_when\"",
+          "\"name\":\"mission_settle_ac\"",
+          "\"name\":\"mission_get\"",
+          "\"name\":\"browser_console\"",
+          "\"name\":\"browser_fill\"",
+          "\"name\":\"mission_add_milestone\"",
+          "\"name\":\"mission_link\""
+        ],
+        "says": "{\"type\":\"tool_search_output\",\"id\":\"tso_01a2d374-0e1c-7a01-9a3d-53904e52e68a\",\"call_id\":\"call_54\",\"status\":\"completed\",\"execution\":\"client\",\"tools\":[{\"type\":\"namespace\",\"name\":\"mcp__harnu\",\"description\":\"You are talking to **Harnu** (harnu.dev), a desktop session manager for Claude Code.\\nThese `mcp_"
+      },
+      "open a markdown file in the viewer": {
+        "chars": 26457,
+        "found": true,
+        "names": [
+          "\"name\":\"mcp__harnu\"",
+          "\"name\":\"open_file\"",
+          "\"name\":\"browser_upload\"",
+          "\"name\":\"browser_open\"",
+          "\"name\":\"browser_download\"",
+          "\"name\":\"your_move\"",
+          "\"name\":\"draw_canvas\"",
+          "\"name\":\"view_canvas\"",
+          "\"name\":\"browser_set_data\""
+        ],
+        "says": "{\"type\":\"tool_search_output\",\"id\":\"tso_01a2d374-0e62-75c2-a4cf-f876d8ffcfec\",\"call_id\":\"call_63\",\"status\":\"completed\",\"execution\":\"client\",\"tools\":[{\"type\":\"namespace\",\"name\":\"mcp__harnu\",\"description\":\"You are talking to **Harnu** (harnu.dev), a desktop session manager for Claude Code.\\nThese `mcp_"
+      }
+    },
+    "limited": {
+      "own": "{\"type\":\"function_call_output\",\"id\":\"fco_01a2d374-0c3f-7072-944c-5dfb6576a86c\",\"call_id\":\"call_5\",\"output\":\"Chunk ID: e25ce5\\nWall time: 0.0000 seconds\\nProcess exited with code 0\\nOriginal token count: 2\\nOutput:\\nhello\\n\"}",
+      "outside": "{\"type\":\"function_call_output\",\"id\":\"fco_01a2d374-0c96-7301-a39e-1475cf53440d\",\"call_id\":\"call_9\",\"output\":\"Chunk ID: 970241\\nWall time: 0.0000 seconds\\nProcess exited with code 1\\nOriginal token count: 41\\nOutput:\\ncat: $OUTSIDE/topic.md: Operation not permitted\\n\"}",
+      "resource": 20774
+    },
+    "topics read-only": {
+      "calls": {
+        "chars": 4389,
+        "whole": true,
+        "asked": []
+      },
+      "codex": {
+        "chars": 5487,
+        "whole": true,
+        "asked": []
+      },
+      "sessions": {
+        "chars": 19181,
+        "whole": true,
+        "asked": []
+      },
+      "messages": {
+        "chars": 11529,
+        "whole": true,
+        "asked": []
+      },
+      "missions": {
+        "chars": 18038,
+        "whole": true,
+        "asked": []
+      },
+      "board": {
+        "chars": 6869,
+        "whole": true,
+        "asked": []
+      },
+      "files": {
+        "chars": 5796,
+        "whole": true,
+        "asked": []
+      },
+      "canvas": {
+        "chars": 11551,
+        "whole": true,
+        "asked": []
+      },
+      "walks": {
+        "chars": 11171,
+        "whole": true,
+        "asked": []
+      },
+      "browser": {
+        "chars": 21290,
+        "whole": true,
+        "asked": []
+      },
+      "terminals": {
+        "chars": 11168,
+        "whole": true,
+        "asked": []
+      },
+      "automations": {
+        "chars": 16501,
+        "whole": true,
+        "asked": []
+      },
+      "cleanup": {
+        "chars": 14953,
+        "whole": true,
+        "asked": []
+      },
+      "lessons": {
+        "chars": 2802,
+        "whole": true,
+        "asked": []
+      },
+      "orchestrator": {
+        "chars": 2568,
+        "whole": true,
+        "asked": []
+      }
+    },
+    "read read-only": {
+      "file": {
+        "asked": [],
+        "chars": 20494,
+        "begins": true,
+        "ends": true
+      },
+      "resource": {
+        "asked": [],
+        "chars": 20775,
+        "begins": true,
+        "ends": true
+      },
+      "tool": {
+        "asked": [],
+        "chars": 20481,
+        "begins": true,
+        "ends": true
+      },
+      "longTool": {
+        "asked": [],
+        "chars": 48586,
+        "begins": true,
+        "ends": true
+      },
+      "longFile": {
+        "asked": [],
+        "chars": 40676,
+        "begins": true,
+        "ends": true
+      },
+      "plainTool": {
+        "asked": ["mcpServer/elicitation/request"],
+        "chars": 40676,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "topics ask": {
+      "calls": {
+        "chars": 4390,
+        "whole": true,
+        "asked": []
+      },
+      "codex": {
+        "chars": 5488,
+        "whole": true,
+        "asked": []
+      },
+      "sessions": {
+        "chars": 19182,
+        "whole": true,
+        "asked": []
+      },
+      "messages": {
+        "chars": 11529,
+        "whole": true,
+        "asked": []
+      },
+      "missions": {
+        "chars": 18038,
+        "whole": true,
+        "asked": []
+      },
+      "board": {
+        "chars": 6869,
+        "whole": true,
+        "asked": []
+      },
+      "files": {
+        "chars": 5796,
+        "whole": true,
+        "asked": []
+      },
+      "canvas": {
+        "chars": 11551,
+        "whole": true,
+        "asked": []
+      },
+      "walks": {
+        "chars": 11171,
+        "whole": true,
+        "asked": []
+      },
+      "browser": {
+        "chars": 21291,
+        "whole": true,
+        "asked": []
+      },
+      "terminals": {
+        "chars": 11169,
+        "whole": true,
+        "asked": []
+      },
+      "automations": {
+        "chars": 16502,
+        "whole": true,
+        "asked": []
+      },
+      "cleanup": {
+        "chars": 14953,
+        "whole": true,
+        "asked": []
+      },
+      "lessons": {
+        "chars": 2802,
+        "whole": true,
+        "asked": []
+      },
+      "orchestrator": {
+        "chars": 2568,
+        "whole": true,
+        "asked": []
+      }
+    },
+    "read ask": {
+      "file": {
+        "asked": [],
+        "chars": 20494,
+        "begins": true,
+        "ends": true
+      },
+      "resource": {
+        "asked": [],
+        "chars": 20775,
+        "begins": true,
+        "ends": true
+      },
+      "tool": {
+        "asked": [],
+        "chars": 20481,
+        "begins": true,
+        "ends": true
+      },
+      "longTool": {
+        "asked": [],
+        "chars": 48586,
+        "begins": true,
+        "ends": true
+      },
+      "longFile": {
+        "asked": [],
+        "chars": 40676,
+        "begins": true,
+        "ends": true
+      },
+      "plainTool": {
+        "asked": ["mcpServer/elicitation/request"],
+        "chars": 40676,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "skill read-only": {
+      "inThread": "- harnu-guide: (file: r1/harnu-guide/SKILL.md)",
+      "inLaterThread": "- harnu-guide: (file: r1/harnu-guide/SKILL.md)"
+    },
+    "skill ask": {
+      "inThread": "- harnu-guide: (file: r1/harnu-guide/SKILL.md)",
+      "inLaterThread": "- harnu-guide: (file: r1/harnu-guide/SKILL.md)"
+    },
+    "called": {
+      "answer": 20481,
+      "next": 1203104
+    },
+    "withoutSearch": {
+      "ran": true,
+      "says": "{\"type\":\"function_call_output\",\"id\":\"fco_01a2d374-2fa4-7191-ba6b-fda430a0ab65\",\"call_id\":\"call_323\",\"output\":[{\"type\":\"input_text\",\"text\":\"Wall time: 0.0097 seconds\\nOutput:\"},{\"type\":\"input_text\",\"text\":\"TOPIC-BEGIN <!-- harnu-features v222 (2027-01-01) -->\\n\\n# You are running inside Harnu\\n\\nThis"
+    },
+    "limits": {
+      "enabled_tools": {
+        "total": 39223,
+        "direct": {
+          "exec_command": 1529,
+          "write_stdin": 784,
+          "list_mcp_resources": 628,
+          "list_mcp_resource_templates": 717,
+          "read_mcp_resource": 526,
+          "apply_patch": 846,
+          "view_image": 371,
+          "list_agent_models": 299,
+          "tool_search": 699,
+          "web_search": 89
+        },
+        "mentions": 1
+      },
+      "omit_deferred": {
+        "total": 211702,
+        "direct": {
+          "exec_command": 1529,
+          "write_stdin": 784,
+          "list_mcp_resources": 628,
+          "list_mcp_resource_templates": 717,
+          "read_mcp_resource": 526,
+          "apply_patch": 846,
+          "view_image": 371,
+          "list_agent_models": 299,
+          "mcp__harnu": 172685,
+          "tool_search": 699,
+          "web_search": 89
+        },
+        "mentions": 2
+      },
+      "omit_code": {
+        "total": 39112,
+        "direct": {
+          "exec_command": 1529,
+          "write_stdin": 784,
+          "list_mcp_resources": 628,
+          "list_mcp_resource_templates": 717,
+          "read_mcp_resource": 526,
+          "apply_patch": 846,
+          "view_image": 371,
+          "list_agent_models": 299,
+          "tool_search": 699,
+          "web_search": 89
+        },
+        "mentions": 1
+      }
+    }
+  }
+}

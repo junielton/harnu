@@ -66,6 +66,9 @@ export class PtySessionIndex {
     this.byKey.delete(fromKey)
     this.byKey.set(toKey, ptyId)
     this.byPty.set(ptyId, toKey)
+    // T545 F5: a terminal may go back to a session it left. Every key it had names where it is now.
+    this.aliases.delete(toKey)
+    for (const [key, to] of this.aliases) if (to === fromKey) this.aliases.set(key, toKey)
     this.aliases.delete(fromKey)
     this.aliases.set(fromKey, toKey)
     if (this.aliases.size > ALIAS_CAP) {
@@ -87,6 +90,11 @@ export class PtySessionIndex {
       key = next
     }
     return key
+  }
+
+  /** The session a terminal left is opened on its own again (T545 F5): its key names itself. */
+  forgetAlias(sessionKey: string): void {
+    this.aliases.delete(sessionKey)
   }
 
   /** Drop whatever session key (if any) is bound to this ptyId. */

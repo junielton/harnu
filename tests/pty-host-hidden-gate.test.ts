@@ -550,8 +550,10 @@ const recorded: Recorded = JSON.parse(
 )
 /** The one stated limit: a model has no renderer to ask for its canvas size. */
 const UNANSWERED = `${ESC}[?2;1;0S`
+const WAIT = { timeout: 10_000, interval: 5 }
 
 describe('a hidden pty is still answered, once, from the host model (AC-24)', () => {
+  vi.setConfig({ testTimeout: 30_000 })
   it.each(recorded.cases.map((c) => [c.name, c] as const))('%s', async (_name, recording) => {
     const t = await hostOfOne(true, recorded.grid)
     t.client.setLooks({ colors: recorded.theme.colors, cell: recorded.cell })
@@ -562,11 +564,12 @@ describe('a hidden pty is still answered, once, from the host model (AC-24)', ()
       const before = t.proc.written.length
       t.proc.emitData(output.slice(from, entry.end))
       from = entry.end
+      const reply = entry.query === UNANSWERED ? '' : entry.reply
+      const written = (): string => t.proc.written.slice(before).join('')
+      // The model answers when it has parsed, late on a loaded machine; then time for a second answer.
+      await vi.waitFor(() => expect(written().length).toBeGreaterThanOrEqual(reply.length), WAIT)
       await sleep(30)
-      expect([entry.query, t.proc.written.slice(before).join('')]).toEqual([
-        entry.query,
-        entry.query === UNANSWERED ? '' : entry.reply
-      ])
+      expect([entry.query, written()]).toEqual([entry.query, reply])
     }
     t.proc.emitData(output.slice(from))
     await sleep(30)

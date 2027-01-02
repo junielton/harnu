@@ -31,6 +31,8 @@ const h = vi.hoisted(() => ({
   handlers: new Map<string, (e: unknown, arg?: unknown) => unknown>(),
   listCalls: 0,
   readCalls: [] as string[],
+  /** What the fleet scan answers. */
+  folders: [] as unknown[],
   /** The actor of every `attachFoundPrs` call the observer made. */
   attachActors: [] as unknown[]
 }))
@@ -55,7 +57,7 @@ vi.mock('electron', () => ({
 // The fleet scan reads the real ~/.claude/projects: keep the tests off it.
 vi.mock('../src/main/claude-reader', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/main/claude-reader')>()),
-  scanFolders: async (): Promise<unknown[]> => []
+  scanFolders: async (): Promise<unknown[]> => h.folders
 }))
 
 // The store, counted: how many listings and which single-record reads a call makes.
@@ -212,6 +214,7 @@ beforeEach(async () => {
   h.listCalls = 0
   h.readCalls = []
   h.attachActors = []
+  h.folders = []
   root = mkdtempSync(path.join(realTmpdir(), 'harnu-view-'))
   vi.resetModules()
   ipc = await import('../src/main/mission-ipc')
@@ -579,6 +582,99 @@ describe('the observer never converts a v3 mission', () => {
     const before = tree(root)
     await ipc.observeOpenMissions([root], Date.now(), { v4Facts: found })
     expect(tree(root)).toEqual(before)
+  })
+})
+
+// Review of #759, note 16 --------------------------------------------------------------------------
+
+describe('a worker of another client: the record has its address, the fleet its row', () => {
+  const NATIVE = '019a0b1c-2222-7f40-8a5b-6c7d8e9f0a1b'
+  const ADDRESS = `codex:${NATIVE}`
+  const HOUR = 60 * 60 * 1000
+  const NOW = Date.parse('2026-12-31T15:00:00Z')
+  const withWorker = (links: Array<{ kind: 'session' | 'worktree'; ref: string }>): MissionV4 =>
+    record({
+      steps: [
+        {
+          id: 'stp-1',
+          title: 'Load the rows',
+          acs: [{ id: 'ac-1', text: 'The rows are on the page', by: 'session' }],
+          links,
+          blockers: []
+        }
+      ],
+      sessions: [
+        { id: LEADER, role: 'leads', from: AT, to: null },
+        { id: ADDRESS, role: 'worked', from: AT, to: null }
+      ]
+    } as Partial<MissionV4>)
+  /** The row as its client's reader lists it: the bare id and the client. */
+  const listed = (quietMs: number): void => {
+    h.folders = [
+      {
+        path: root,
+        sessions: [
+          {
+            sessionId: NATIVE,
+            provider: 'codex',
+            projectPath: root,
+            status: 'idle',
+            isSidechain: false,
+            modified: new Date(NOW - quietMs).toISOString()
+          }
+        ]
+      }
+    ]
+  }
+  const watch = async (
+    probe: { head: string; commitsPastBase: number; clean: boolean } | null = null
+  ): Promise<unknown> => {
+    // The step runs because its worker did; the watch reads the fleet for how long it has been quiet.
+    await ipc.observeOpenMissions([root], NOW, {
+      v4Facts: (r) => ({ ...factsDeps()(r), taskState: () => 'working' as const }),
+      watch: {
+        probe: async (ref) => (probe ? { ref, ...probe } : null),
+        notify: () => undefined
+      }
+    })
+    return ipc.watchFindingsOf(ID)
+  }
+
+  it('its step reads as stalled once it has been quiet for over an hour', async () => {
+    seed(withWorker([{ kind: 'session', ref: ADDRESS }]))
+    listed(2 * HOUR)
+    expect(await watch()).toMatchObject([
+      { kind: 'stalled', stepId: 'stp-1', sessionIds: [ADDRESS] }
+    ])
+    listed(HOUR / 2)
+    expect(await watch()).toEqual([])
+  })
+
+  it('a worker Harnu put to sleep is not a stall', async () => {
+    seed(withWorker([{ kind: 'session', ref: ADDRESS }]))
+    listed(2 * HOUR)
+    const { markHibernated } = await import('../src/main/hibernation')
+    markHibernated(NATIVE)
+    expect(await watch()).toEqual([])
+  })
+
+  it('its mission is found by its address and by the id of its row', async () => {
+    seed(withWorker([{ kind: 'session', ref: ADDRESS }]))
+    for (const sessionId of [ADDRESS, NATIVE]) {
+      const reply = await ipc.buildMissionV4View(
+        { folder: root, sessionId },
+        { facts: factsDeps() }
+      )
+      expect(reply).toMatchObject({ state: 'mission', missionId: ID })
+    }
+    const other = '019a0b1c-3333-7f40-8a5b-6c7d8e9f0a1b'
+    for (const sessionId of [other, `codex:${other}`]) {
+      const reply = await ipc.buildMissionV4View(
+        { folder: root, sessionId },
+        { facts: factsDeps() }
+      )
+      expect(reply).toMatchObject({ state: 'none' })
+    }
   })
 })
 

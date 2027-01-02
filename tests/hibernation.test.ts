@@ -333,6 +333,19 @@ describe('hibernation — mission owners with live children (T363)', () => {
     expect(why).toMatchObject({ reason: 'mission-owner', sweepRank: null })
   })
 
+  it('a leader of another client, recorded by its address, is not parked either (review of #759)', async () => {
+    const native = '019a0b1c-2d3e-7f40-8a5b-6c7d8e9f0a1b'
+    const led = mission({}, [{ kind: 'session', ref: CHILD }])
+    await writeMission({ ...led, owner: { ...led.owner, sessionId: `codex:${native}` } })
+    // The live fleet knows it by its row: the bare id of a session that was opened again.
+    const owners = missionOwnersWithLiveChildren(
+      await stamp([cold(native, 600, repo), cold(CHILD, 1, repo)]).then((fleet) =>
+        fleet.map((s) => ({ ...s, cwd: repo }))
+      )
+    )
+    expect([...owners]).toEqual([native])
+  })
+
   it('the exemption composes with the working rule — it does not replace it', async () => {
     await writeMission(mission({}, [{ kind: 'session', ref: CHILD }]))
     // A bystander that claims `working` but has been silent past `hardIdleMs` is still

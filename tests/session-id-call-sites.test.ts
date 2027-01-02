@@ -207,7 +207,7 @@ describe('mcp/scope: verifyScopedBearer (strict on the credential session id)', 
   })
 })
 
-describe('browser/restore-plan: the pane owner (UUID or synthetic, typeof-guarded)', () => {
+describe('browser/restore-plan: the pane owner (UUID, synthetic or an address, typeof-guarded)', () => {
   const restore = (owner: unknown) =>
     restorePane(
       {
@@ -218,8 +218,10 @@ describe('browser/restore-plan: the pane owner (UUID or synthetic, typeof-guarde
       },
       1
     )!.rec.ownerSessionId
+  // T545 F5 (review of #759): since then a session of another client owns its pane by its address.
+  const ADDRESSES = new Set([`copilot:${U}`])
   it.each(TABLE)('%j', (row) => {
-    expect(restore(row.id)).toBe(row.synthetic ? row.id : null)
+    expect(restore(row.id)).toBe(row.synthetic || ADDRESSES.has(row.id) ? row.id : null)
   })
   it.each(COERCED)('drops $label', ({ value }) => {
     expect(restore(value)).toBeNull()

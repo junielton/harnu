@@ -2270,6 +2270,7 @@
     "windowCountdown": "·{time}",
     "a11yModel": "Model {model}",
     "a11yContext": "{pct}% context used",
+    "a11yTokens": "Tokens of the latest turn: {tokens}",
     "a11yBranch": "On branch {branch}",
     "a11yEffort": "Effort {level}",
     "a11yCost": "Session cost {cost}",
@@ -2439,9 +2440,32 @@
     }
   },
   "approvalInbox": {
+    "showFull": "Show full call",
+    "hideFull": "Hide full call",
+    "emptyValue": "empty",
+    "crlf": "Windows line endings (CRLF)",
+    "unknownCall": "Unknown call",
+    "folder": "Folder: {folder}",
+    "otherFolder": "Folder: {folder} (not this session's)",
+    "noFolder": "{client} did not say which folder this runs in.",
+    "reason": "{client} says: {reason}",
+    "unreadable": "Harnu can't read this call, so it offers no Allow.",
+    "access": {
+      "network": "Also asks for network access",
+      "read": "Also asks to read {path}",
+      "write": "Also asks to write to {path}",
+      "deny": "Blocks reading {path}",
+      "unreadable": "Harnu can't read all of the access this asks for, so it offers no Allow. Answer it in {client}'s own terminal."
+    },
+    "mayLeaveSandbox": "If you allow it, it may run without {client}'s sandbox.",
+    "lastsTurn": "If you allow it, {client} has this access until the end of the turn.",
     "allow": "Allow",
     "deny": "Deny",
     "expired": "That request already timed out. The client asked in its own prompt.",
+    "answeredInClient": "That request was already answered in the client.",
+    "notOffered": "Harnu can't give that answer here. Answer it in the client.",
+    "answerFailed": "Harnu couldn't send your answer. Answer it in the client.",
+    "requestClosed": "That request is closed. The client settled it, or the session ended.",
     "allowAria": "Allow {tool} in {folder}",
     "denyAria": "Deny {tool} in {folder}",
     "openSessionAria": "Open the session for {tool}",
@@ -2660,7 +2684,15 @@
   },
   "orchestrator": {
     "disclosure": "This session becomes the repo's coordinator — it plans, delegates, and reviews. A structural guard blocks it from editing product code or running commit/push directly; it delegates that work to executors instead.",
-    "disclosureShort": "Plans and delegates; never edits code"
+    "disclosureShort": "Plans and delegates; never edits code",
+    "refused": "This session cannot be an orchestrator now",
+    "refusedBody": "Its client does not run Harnu's hook, so nothing would hold it to the role. Settings → Clients says how to trust the hook.",
+    "unreadable": "The orchestrator role was not changed",
+    "unreadableBody": "Harnu cannot read its list of orchestrators ({why}). Repair the file, or delete it and promote your orchestrators again.",
+    "notice": {
+      "unguardedTitle": "A new session started without the orchestrator guard",
+      "unguardedDescription": "This folder starts new sessions as Orchestrator, but Harnu could not add this one to its list of orchestrators ({why}). It can edit files like any other session."
+    }
   },
   "toast": {
     "dismiss": "Dismiss",
@@ -2923,6 +2955,8 @@
       "cancel": "Cancel",
       "error": {
         "clientRefused": "The card cannot start on its client",
+        "card-starting": "This card is already starting a session.",
+        "card-bound": "This card already has a session.",
         "bad-args": "Couldn't dispatch — invalid card.",
         "not-found": "That card no longer exists.",
         "bad-status": "Invalid status.",
@@ -5076,6 +5110,7 @@
     "findLabel": "Find",
     "new": "New",
     "newHere": "New here",
+    "clientNote": "{client} can’t run automations. It has no exact list of read-only tools, and automations that make changes run on Claude Code only.",
     "caption": "Runs on the clock and on GitHub, session, mission, card and file events. Nothing runs while Harnu is closed.",
     "needs": {
       "title": "Needs you",
@@ -5462,6 +5497,7 @@
     "runsWith": "Runs with {client}",
     "refusal": {
       "unknownProvider": "Harnu has no client for this automation. Move it back to Claude Code to run it.",
+      "clientUnsupportedHere": "{client} does not run on this system yet. Run this automation on Claude Code.",
       "clientDisabled": "{client} is off. Turn it on in Settings → Clients. It applies after a restart.",
       "headlessNotSupported": "{client} can't run an automation.",
       "observeNotSupported": "{client} has no exact list of read-only tools, so it can't run a read-only automation.",
@@ -6330,7 +6366,17 @@
     "noEnvironmentDoc": "no environment doc",
     "noMcpVerbs": "no Harnu verbs",
     "untested": "{client} {version}, tested up to {max}",
-    "docMissed": "Started without Harnu's environment doc"
+    "docMissed": "Started without Harnu's environment doc",
+    "modelAnswers": "A model answers this session's requests, not you.",
+    "autoMode": "A model answers this session's requests. A saved \"don't ask again\" answer still lets its command run outside the folder, without asking.",
+    "autoModeFailed": "No model could answer this session's requests, so you answer them from its next turn on.",
+    "noReviewer": "No model can answer this session's requests, so you answer them.",
+    "modelMayHaveAnswered": "A model may have answered this session's requests, not you.",
+    "requestsUnseen": "Harnu lost its connection to this session and no longer sees its requests.",
+    "readOnlyCanWrite": "Started read-only, but this conversation can write files.",
+    "readOnlyMayHaveWritten": "Started read-only, but it may have written files before Harnu could limit it.",
+    "readOnlyNotLimited": "Started read-only, but Harnu can no longer limit it: it may have written files, and the next conversation there can too.",
+    "readOnlyRules": "Read-only, but a saved \"don't ask again\" answer still lets its command run outside that limit."
   },
   "clients": {
     "runWith": "Run with",
@@ -6338,6 +6384,7 @@
     "addClient": "Add a client",
     "missing": "Not available: {list}",
     "notInstalled": "Not installed",
+    "unsupportedHere": "{client} does not run on {system} yet.",
     "restartToApply": "Applies after you restart Harnu.",
     "feature": {
       "approvalInbox": "Approval Inbox",
@@ -6398,6 +6445,7 @@
       "versionUntested": "Installed · {version}, tested up to {max}",
       "unverifiedHere": "Not yet checked on this system. It may not work here.",
       "use": "Use {client}",
+      "trustHook": "To make a {client} session the orchestrator, trust Harnu's hook once: in a session Harnu started, type /hooks, open PreToolUse, select the hook whose command has harnu-hook.sh and press t. The hook only denies calls, and your trust stays across restarts and updates.",
       "unmanaged": "Unmanaged CLIs",
       "unmanagedHint": "Harnu recognizes these in a terminal, but does not run or manage them.",
       "saveFailed": "Couldn't save this. Check that Harnu's settings.json is valid JSON."
@@ -6407,6 +6455,7 @@
       "feature": "Feature",
       "on": "Available",
       "off": {
+        "until-trusted": "Once its hook is trusted",
         "hidden": "Hidden",
         "unknown": "Unknown",
         "refused": "Refused",
@@ -6426,7 +6475,20 @@
     "notice": {
       "unreadableHookTitle": "Harnu could not read a hook from {client} {version}",
       "unreadableHookTitleUnknown": "Harnu could not read a hook from {client}, version unknown",
-      "unreadableHookDescription": "Harnu was tested up to {tested}. Any tool call Harnu cannot read is asked in {client} itself."
+      "unreadableHookDescription": "Harnu was tested up to {tested}. Any tool call Harnu cannot read is asked in {client} itself.",
+      "openedReadOnlyTitle": "A {client} session opened Read only",
+      "openedReadOnlyDescription": "It has no message yet, and Harnu does not know what it was started with. Change it in its terminal with /permissions.",
+      "notesUnreadableDescription": "Harnu cannot read its notes of what earlier sessions may do, so it does not know what this one was started with. Change it in its terminal with /permissions.",
+      "fullAccessTakenTitle": "Harnu did not give a {client} session full access",
+      "fullAccessTakenDescription": "Your {client} settings give it full access, but the session still asks for approval and Harnu does not know what it was started with. It works in its folder now. Change it in its terminal with /permissions.",
+      "notNotedTitle": "Harnu could not write down what a {client} session may do",
+      "notNotedDescription": "Harnu could not save it in its data folder and may not know it after you quit Harnu. Check that the disk is not full.",
+      "shutTitle": "{client} can run nothing in a conversation opened in its terminal",
+      "shutDescription": "Your permission profile lists what {client} may read. In a session with limits, a conversation opened in the terminal cannot keep that list. Start a New session instead.",
+      "reviewFailedTitle": "{client} could not check what a session asked for",
+      "reviewFailedDescription": "The model that answers for you did not respond, so {client} refused the request. You answer this session’s requests from its next turn on.",
+      "noReviewerTitle": "No model can answer for a {client} session",
+      "noReviewerDescription": "An agent or an automation started it, and a model was to answer its requests. {client} has none for it, so you answer them."
     }
   },
   "clientLaunch": {
@@ -6524,15 +6586,39 @@
           "hint": "Added to the command line. Flags Harnu manages (--resume, --session-id, --prompt, …) are ignored."
         }
       }
+    },
+    "codex": {
+      "bypassRisk": "Bypass: {client} runs every command without asking and without a sandbox.",
+      "fields": {
+        "model": {
+          "label": "Model",
+          "hint": "Any model your Codex offers. Empty uses the one in your Codex settings."
+        },
+        "effort": {
+          "label": "Effort",
+          "hint": "How long the model thinks before it answers. The levels depend on the model."
+        },
+        "posture": {
+          "label": "Posture",
+          "hint": "Ask works in the folder and asks before it leaves the sandbox, Read only changes no file unless you allow it, Bypass runs everything without a sandbox or a question. For a session an agent starts, only a saved Read only counts; otherwise a model answers its requests."
+        },
+        "noAltScreen": {
+          "label": "Normal screen",
+          "hint": "--no-alt-screen — Codex writes into the terminal's normal screen, so you can scroll back."
+        }
+      }
     }
   },
   "clientConfig": {
     "tabLabel": "Client config",
     "scopeNote": "Edits {client}'s user settings. Keys Harnu doesn't know stay as they are.",
+    "scopeNoteShown": "Shows {client}'s user settings. A key that is not listed here is not shown: it can hold a token.",
+    "cannotLoad": "{client} cannot load this file. Fix it by hand, then open this tab again.",
     "outOfRange": "{client} {version}, tested up to {max}. Read only until Harnu is updated.",
     "checking": "Checking {client}'s version. Read only until it answers.",
     "versionNotFound": "{client} is not found, so its version is unknown. Read only until Harnu finds it again.",
     "versionUnreadable": "Harnu cannot read {client}'s version. Read only until it answers.",
+    "notUsed": "Not used: {key} is set, and counts instead.",
     "saveFirst": "Save or discard your changes to switch clients",
     "antigravity": {
       "options": {
@@ -6630,6 +6716,75 @@
         "notifications": {
           "label": "Notifications",
           "desc": "Show OS notifications when your attention is needed and when the agent finishes."
+        }
+      }
+    },
+    "codex": {
+      "readOnly": "Read only. {client}'s own way of saving can change line endings and remove comments, so Harnu does not use it. Edit the file yourself; open this tab again to see the change.",
+      "fields": {
+        "model": {
+          "label": "Model",
+          "desc": "The model new sessions start with. Unset uses Codex's default."
+        },
+        "modelReasoningEffort": {
+          "label": "Reasoning effort",
+          "desc": "How long the model thinks before it answers. Each model has its own levels."
+        },
+        "modelReasoningSummary": {
+          "label": "Reasoning summary",
+          "desc": "How much of the model's reasoning is summed up for you."
+        },
+        "modelVerbosity": {
+          "label": "Verbosity",
+          "desc": "How long the model's answers are."
+        },
+        "historyPersistence": {
+          "label": "Prompt history",
+          "desc": "Whether Codex keeps your prompts to recall them later."
+        },
+        "checkForUpdateOnStartup": {
+          "label": "Check for updates",
+          "desc": "Look for a new Codex version when it starts."
+        },
+        "approvalPolicy": {
+          "label": "Approval policy",
+          "desc": "When Codex asks before it runs a command. \"never\" does not ask."
+        },
+        "approvalsReviewer": {
+          "label": "Approvals reviewer",
+          "desc": "Who answers what Codex asks: you, or an automatic reviewer."
+        },
+        "defaultPermissions": {
+          "label": "Permission profile",
+          "desc": "A named set of limits. While one is set, it counts and the sandbox settings below do not."
+        },
+        "sandboxMode": {
+          "label": "Sandbox",
+          "desc": "What a command may change. \"danger-full-access\" has no limits."
+        },
+        "sandboxWorkspaceWriteNetworkAccess": {
+          "label": "Network in the sandbox",
+          "desc": "Commands may use the network in the workspace-write sandbox."
+        },
+        "sandboxWorkspaceWriteWritableRoots": {
+          "label": "More writable folders",
+          "desc": "Folders a command may write to besides the session's own."
+        },
+        "webSearch": {
+          "label": "Web search",
+          "desc": "Whether the model can search the web, and how fresh the results are."
+        },
+        "hideAgentReasoning": {
+          "label": "Hide reasoning",
+          "desc": "Do not show the model's reasoning in the terminal."
+        },
+        "tuiNotifications": {
+          "label": "Notifications",
+          "desc": "Codex notifies you from its terminal, for every event or some."
+        },
+        "tuiAlternateScreen": {
+          "label": "Alternate screen",
+          "desc": "Whether Codex takes the whole terminal screen. \"never\" keeps the scrollback."
         }
       }
     }

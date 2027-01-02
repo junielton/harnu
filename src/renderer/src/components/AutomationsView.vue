@@ -25,6 +25,7 @@ import { useI18n } from 'vue-i18n'
 import { useElementSize, useNow } from '@vueuse/core'
 import {
   ChevronLeft,
+  Info,
   Pencil,
   Play,
   Plus,
@@ -37,8 +38,10 @@ import {
   X
 } from '@lucide/vue'
 import { useAutomationsStore } from '../stores/automations'
+import { useClientsStore } from '../stores/clients'
 import { useSessionsStore } from '../stores/sessions'
 import { useUiStore } from '../stores/ui'
+import { withoutAutomations } from '../lib/client-choice'
 import {
   filterAutomations,
   groupAutomations,
@@ -56,6 +59,7 @@ import Button from './ui/Button.vue'
 import ToggleSwitch from './ui/ToggleSwitch.vue'
 
 const store = useAutomationsStore()
+const clients = useClientsStore()
 const sessions = useSessionsStore()
 const ui = useUiStore()
 const { t } = useI18n()
@@ -91,6 +95,8 @@ const groups = computed(() =>
 )
 const searching = computed(() => store.appliedQuery.trim() !== '')
 const summary = computed(() => headerSummary(store.items, store.needs.length, t as Translate))
+/** T545 F9: the clients that are on and that no automation can run on. */
+const unofferedClients = computed(() => withoutAutomations(clients.enabledClients))
 const readOnlyTip = computed(() => (store.readOnly ? t('automations.readOnly') : undefined))
 
 // ── Find ─────────────────────────────────────────────────────────────────────────────────────
@@ -468,6 +474,17 @@ const detailName = computed(() => {
         </section>
       </div>
 
+      <p
+        v-for="client in unofferedClients"
+        :key="client.provider"
+        data-dsqa-part="client-note"
+        class="flex flex-none items-start gap-1.5 px-[18px] pb-1.5 text-[11px] leading-4 text-text-3"
+      >
+        <Info :size="12" :stroke-width="1.7" class="mt-0.5 flex-none" aria-hidden="true" />
+        <span class="min-w-0">{{
+          $t('automations.clientNote', { client: client.displayName })
+        }}</span>
+      </p>
       <div
         v-if="!store.empty"
         data-dsqa-part="caption"

@@ -556,6 +556,7 @@ export function partitionExtraReadCommands(rules: readonly string[] | undefined)
  */
 export type WorkerClientRefusalCode =
   | 'UNKNOWN_PROVIDER'
+  | 'CLIENT_UNSUPPORTED_HERE'
   | 'CLIENT_DISABLED'
   | 'HEADLESS_NOT_SUPPORTED'
   | 'OBSERVE_NOT_SUPPORTED'
@@ -573,6 +574,8 @@ export interface ClientForWorker {
   displayName?: string
   /** The flag turned it on (always true for the default client). */
   enabled: boolean
+  /** BUG-43: why it does not run on this system, when it does not. */
+  unsupportedHere?: string
   manifest: CapabilityManifest
   validateModel?: (model: string) => ModelCheck
 }
@@ -614,6 +617,12 @@ export function workerClientRefusal(
     }
   }
   const name = client.displayName ?? client.manifest.provider
+  if (client.unsupportedHere) {
+    return {
+      code: 'CLIENT_UNSUPPORTED_HERE',
+      message: `${client.unsupportedHere}. Leave provider out to run on the default client.`
+    }
+  }
   if (!client.enabled) {
     return {
       code: 'CLIENT_DISABLED',
@@ -627,14 +636,19 @@ export function workerClientRefusal(
       message: `${name} cannot run an automation: Harnu has no headless run for it.`
     }
   }
+  // A client that restricts tools another way (a sandbox) has no allowlist a check could find exact, so
+  // neither installing it nor the other mode would help.
+  const checkable = client.manifest.toolRestriction === 'allowlist'
   if (w.mode === 'act') {
     if (!gates.actWorker.on) {
       return {
         code: 'ACT_NOT_SUPPORTED',
-        message: `act automations run on the default client only. Use mode: 'observe' on ${name}.`
+        message: checkable
+          ? `act automations run on the default client only. Use mode: 'observe' on ${name}.`
+          : `act automations run on the default client only, and ${name} has no exact tool allowlist for a read-only (observe) one. Leave provider out to run on the default client.`
       }
     }
-  } else if (client.manifest.unchecked) {
+  } else if (client.manifest.unchecked && checkable) {
     // A read-only tick is safe only under an allowlist Harnu checked against the installed CLI.
     return {
       code: 'CLIENT_UNCHECKED',
@@ -646,7 +660,9 @@ export function workerClientRefusal(
   } else if (!gates.observeWorker.on) {
     return {
       code: 'OBSERVE_NOT_SUPPORTED',
-      message: `${name} has no exact tool allowlist, so it cannot run a read-only (observe) automation.`
+      message: checkable
+        ? `${name} has no exact tool allowlist, so it cannot run a read-only (observe) automation.`
+        : `${name} has no exact tool allowlist, so it cannot run a read-only (observe) automation. Leave provider out to run on the default client.`
     }
   }
   if (w.systemPrompt && client.manifest.instructionInjection === 'none') {

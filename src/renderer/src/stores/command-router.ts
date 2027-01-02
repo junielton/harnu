@@ -112,8 +112,11 @@ export interface CommandRouterActions {
     session: AgentSession,
     prePrompt?: string,
     bootOverride?: { model?: string; effort?: string },
-    /** T545 D3: the client the session runs on; absent for the default client. */
-    opts?: { provider: string }
+    /**
+     * T545 D3: the client the session runs on; absent for the default client. `agentStart`: main's ticket
+     * for this one start (T545 stp-11).
+     */
+    opts?: { provider: string; agentStart?: string }
   ): void
   /**
    * Headless: append a shell helper to a worktree's stack; returns the pane id. `terminal` is
@@ -198,9 +201,9 @@ export interface CommandRouterActions {
     folderPath: string,
     prompt: string,
     bootOverride?: { model?: string; effort?: string },
-    /** T545 D3: the card's client; absent for the default client. */
-    opts?: { provider: string }
-  ): string | null
+    /** T545 D3: the card's client; absent for the default client. `agentStart` as above. */
+    opts?: { provider: string; agentStart?: string }
+  ): string | null | Promise<{ sessionId: string } | { error: string }>
   /**
    * BUG-63: register a just-created worktree's folder into the live model
    * SYNCHRONOUSLY — the same `registerFolderImmediate` (BUG-40) the manual board
@@ -394,6 +397,10 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0
 }
 
+/** T545 stp-11: main's ticket for the start it asks for, given back to it with that start. */
+const ticketOf = (payload: Record<string, unknown>): { agentStart?: string } =>
+  isNonEmptyString(payload.agentStart) ? { agentStart: payload.agentStart } : {}
+
 /**
  * `session.create`: mint a fresh, non-deduped agent synthetic in a KNOWN folder
  * (via {@link makeAgentSession}, T16) and hand it to the store. Validates the
@@ -422,8 +429,12 @@ function handleSessionCreate(actions: CommandRouterActions, payload: unknown): D
   const provider = payload.provider
 
   const agent = makeAgentSession(folder, actions.genId)
-  if (provider) actions.insertAgentSession(agent, payload.prePrompt, bootOverride, { provider })
-  else actions.insertAgentSession(agent, payload.prePrompt, bootOverride)
+  if (provider) {
+    actions.insertAgentSession(agent, payload.prePrompt, bootOverride, {
+      provider,
+      ...ticketOf(payload)
+    })
+  } else actions.insertAgentSession(agent, payload.prePrompt, bootOverride)
   return { syntheticId: agent.syntheticId, correlationId: agent.correlationId }
 }
 
@@ -634,11 +645,13 @@ function readAdoptedFolder(
  * runs FIRST — synchronously, in this same command — so `dispatchCardSession`'s
  * own folder lookup can never miss the worktree this command is dispatching
  * into, independent of the renderer's 250ms `onFolderAdopted` debounce.
+ *
+ * T545 F7: another client's answer comes once its launch is known, with the reason when it was refused.
  */
 function handleSessionDispatchCard(
   actions: CommandRouterActions,
   payload: unknown
-): DispatchResult {
+): DispatchResult | Promise<DispatchResult> {
   if (!actions.dispatchCardSession) return { ok: false, error: 'dispatchCardSession not wired' }
   if (!isRecord(payload)) return BAD_ARGS
   if (!isNonEmptyString(payload.folderPath)) return BAD_ARGS
@@ -657,8 +670,12 @@ function handleSessionDispatchCard(
   if (!adoptedResult.ok) return BAD_ARGS
   if (adoptedResult.adopted) actions.registerFolder?.(adoptedResult.adopted)
   const sessionId = provider
-    ? actions.dispatchCardSession(payload.folderPath, payload.prompt, bootOverride, { provider })
+    ? actions.dispatchCardSession(payload.folderPath, payload.prompt, bootOverride, {
+        provider,
+        ...ticketOf(payload)
+      })
     : actions.dispatchCardSession(payload.folderPath, payload.prompt, bootOverride)
+  if (sessionId instanceof Promise) return sessionId
   if (!sessionId) return { error: 'FOLDER_NOT_FOUND' }
   return { sessionId }
 }
@@ -677,8 +694,8 @@ const NOTIFY_KINDS: ReadonlySet<string> = new Set(['info', 'success', 'warning',
  * rejecting the call — a cosmetic default, not a validation boundary.
  */
 /**
- * Translation keys a main-built notice may carry; only `scheduler.notice.*` and `clients.notice.*`
- * keys are honored.
+ * Translation keys a main-built notice may carry; only `scheduler.notice.*`, `clients.notice.*` and
+ * `orchestrator.notice.*` keys are honored.
  */
 export interface NoticeI18n {
   titleKey?: string
@@ -686,7 +703,7 @@ export interface NoticeI18n {
   params?: Record<string, string | number>
 }
 
-const NOTICE_KEY_PATTERN = /^(scheduler|clients)\.notice\.[A-Za-z]+$/
+const NOTICE_KEY_PATTERN = /^(scheduler|clients|orchestrator)\.notice\.[A-Za-z]+$/
 
 /** Read the optional i18n part of a `notify.push` payload; anything malformed is ignored. */
 export function noticeI18nOf(payload: Record<string, unknown>): NoticeI18n | undefined {

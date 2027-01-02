@@ -124,6 +124,34 @@ export function shapeDenial(
           ]
         }
   }
+  // T545 F6: the client can be held to the guard, but this session is not now. The detail says why.
+  const notEnforced = /^GUARD_NOT_ENFORCED: ([\s\S]*)$/.exec(result)
+  if (notEnforced) {
+    return {
+      error: 'GUARD_NOT_ENFORCED',
+      message: `Harnu cannot hold this session to the orchestrator guard now${at}. ${notEnforced[1]} Nothing was armed.`,
+      nextActions: [
+        {
+          do: 'Tell the operator what the message says to do, then call orchestrator_arm again.',
+          why: 'Only the operator can trust a hook in their client; Harnu never does it for them.'
+        }
+      ]
+    }
+  }
+  // T545 stp-13: the list of orchestrators is there and cannot be read, so nothing may write over it.
+  const unreadable = /^ARMED_LIST_UNREADABLE: ([\s\S]*)$/.exec(result)
+  if (unreadable) {
+    return {
+      error: 'ARMED_LIST_UNREADABLE',
+      message: `Harnu cannot read its list of orchestrator sessions: ${unreadable[1]}. Nothing was changed${at}, so no other orchestrator is lost.`,
+      nextActions: [
+        {
+          do: 'Tell the operator the file and the reason, and ask them to repair or delete it. Do not change or delete it yourself.',
+          why: 'It names every orchestrator: without it, none of them is held to the guard until it is promoted again.'
+        }
+      ]
+    }
+  }
   // T574: the plan-level pane cap names the panes to reuse.
   const paneLimit = /^PANE_LIMIT: ([A-Za-z0-9_,-]*)$/.exec(result)
   if (paneLimit) {
@@ -672,30 +700,37 @@ function cannotReceive(client: string, why: string, at: string): SteerableDenial
     do: 'Use notify to tell the operator, who can type into that session.',
     why: 'Harnu has no way to put a message into that session between its turns.'
   }
+  const restart = {
+    do: `To go on with that session, ask the operator to quit ${client} there and choose Restart session in the row's right-click menu, then send the message again. If the terminal was still in the other conversation when they quit, they open the first conversation from its own row instead, and choose Restart session there if it still shows the ended terminal.`,
+    why: 'It keeps its context and is launched with the tool again. Only the operator can do it.'
+  }
   const sentence: Record<string, string> = {
     'client-off': `${client} is turned off in Settings → Clients${at}, so its sessions cannot receive messages.`,
     'no-delivery': `${client} has no way to deliver a message${at}.`,
     'no-read': `${client} cannot read a message body through Harnu${at}: the installed CLI lacks what it needs.`,
-    'no-tool': `That ${client} session was started without Harnu's message tool${at}, so it could not read the message. Start a new session for it.`
+    'no-tool': `That ${client} session was started without Harnu's message tool${at}, so it could not read the message. Start a new session for it.`,
+    'tool-lost': `That ${client} session does not have Harnu's message tool${at}: ${client} did not take Harnu's server when it started, or Harnu has lost its connection to it.`,
+    moved: `The terminal of that ${client} session went to another conversation after Harnu opened it${at}, for example with /new. Harnu cannot tell whether it still has the message tool, also when the terminal went back.`
   }
+  const lost = why === 'no-tool' || why === 'tool-lost' || why === 'moved'
   return {
     error: 'RECIPIENT_CANNOT_RECEIVE',
     message: `${sentence[why] ?? `${client} sessions cannot receive messages${at}.`} Nothing was sent and nothing was woken.`,
-    nextActions:
-      why === 'no-tool'
+    nextActions: lost
+      ? [
+          ...(why === 'moved' ? [restart] : []),
+          {
+            do: 'Start the work in a new session with create_session, which launches it with that tool, or use notify.',
+            why: 'The tool is added when Harnu launches a session for an agent; a running session cannot gain it.'
+          }
+        ]
+      : why === 'client-off'
         ? [
             {
-              do: 'Start the work in a new session with create_session, which launches it with that tool, or use notify.',
-              why: 'The tool is added when Harnu launches a session for an agent; a running session cannot gain it.'
+              do: 'Ask the operator to turn the client on in Settings → Clients, or use notify.',
+              why: 'An off client has no Harnu features at all.'
             }
           ]
-        : why === 'client-off'
-          ? [
-              {
-                do: 'Ask the operator to turn the client on in Settings → Clients, or use notify.',
-                why: 'An off client has no Harnu features at all.'
-              }
-            ]
-          : [notify]
+        : [notify]
   }
 }

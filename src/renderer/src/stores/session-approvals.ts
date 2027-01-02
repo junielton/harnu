@@ -6,7 +6,8 @@ import { sessionTitle, type SessionLike } from '../lib/session-label'
 
 /**
  * Approval Inbox queue (T25 wave 1, restored for T545 stp-18): the tool calls a Copilot or
- * Antigravity session's hook holds for the operator. An injectable composable. Owns the parked-approval map + its display
+ * Antigravity session's hook holds for the operator, and the requests a client raised over its own
+ * protocol (T545 F2). An injectable composable. Owns the parked-approval map + its display
  * computeds + the mutators + `resolveApproval`. The store instantiates it once
  * (single owner) and spreads the pieces back into its return object, so the
  * public store contract is unchanged.
@@ -24,6 +25,11 @@ export interface ApprovalQueueDeps {
   folderAliasOf: (sessionId: string) => string
   /** The session by id, or null — structural (`SessionLike`) to avoid a cycle. */
   findSessionById: (sessionId: string) => SessionLike | null
+  /**
+   * T545 F5: the row a request belongs to now, which can have taken another id since the request came.
+   * Absent: the request names the row.
+   */
+  rowOfRequest?: (wire: PendingApprovalWire) => string
   /** Every session — `sessionTitle` reads it to name a fork after its source. */
   allSessions: () => readonly SessionLike[]
 }
@@ -44,6 +50,15 @@ export interface ApprovalQueue {
   removeApprovalsForSession: (sessionId: string) => void
   resolveApproval: (requestId: string, decision: 'allow' | 'deny') => Promise<void>
 }
+
+/** The toast for a click that answered nothing, by the main process's reason. */
+const NO_ANSWER_TOAST = {
+  expired: 'approvalInbox.expired',
+  closed: 'approvalInbox.requestClosed',
+  'answered-in-client': 'approvalInbox.answeredInClient',
+  'not-offered': 'approvalInbox.notOffered',
+  failed: 'approvalInbox.answerFailed'
+} as const
 
 /** Build the Approval Inbox queue over injected store readers. */
 export function useApprovalQueue(deps: ApprovalQueueDeps): ApprovalQueue {
@@ -89,26 +104,34 @@ export function useApprovalQueue(deps: ApprovalQueueDeps): ApprovalQueue {
   const pendingApprovalList = computed(() =>
     [...pendingApprovals.value.values()]
       .sort((a, b) => a.createdAtMs - b.createdAtMs)
-      .map((w) => ({
-        ...w,
-        folderAlias: deps.folderAliasOf(w.sessionId),
-        sessionSummary: sessionNameOf(w.sessionId)
-      }))
+      .map((w) => {
+        const sessionId = deps.rowOfRequest?.(w) ?? w.sessionId
+        return {
+          ...w,
+          sessionId,
+          folderAlias: deps.folderAliasOf(sessionId),
+          sessionSummary: sessionNameOf(sessionId)
+        }
+      })
   )
 
   const pendingApprovalCount = computed(() => pendingApprovals.value.size)
 
   /**
    * Resolve an approval with the operator's decision. Optimistic: the row leaves
-   * at once. A `{ ok: false }` means the request already settled (timed out, or its
-   * session ended) and the click answered nothing: an info toast, not an error.
+   * at once. A `{ ok: false }` means the click answered nothing: an info toast, not an
+   * error, that says why (no reason: the request timed out). A `not-offered` answer
+   * leaves the request open, so its row comes back.
    */
   async function resolveApproval(requestId: string, decision: 'allow' | 'deny'): Promise<void> {
+    const wire = pendingApprovals.value.get(requestId)
     removePendingApproval(requestId) // optimistic
     try {
       const res = await window.api.hookRespond(requestId, decision)
-      if (!res.ok)
-        useUiStore().pushToast({ title: i18n.global.t('approvalInbox.expired'), kind: 'info' })
+      if (res.ok) return
+      const reason = res.reason ?? 'expired'
+      if (reason === 'not-offered' && wire) addPendingApproval(wire)
+      useUiStore().pushToast({ title: i18n.global.t(NO_ANSWER_TOAST[reason]), kind: 'info' })
     } catch {
       /* never-throw, like the rest of the store */
     }

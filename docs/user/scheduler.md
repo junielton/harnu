@@ -34,7 +34,7 @@ See [Naming a skill in the prompt](automations.md#naming-a-skill-in-the-prompt).
 
 See [Agents can create automations too](automations.md#agents-can-create-automations-too).
 
-On another client, see [Automations on another client](automations.md#automations-on-another-client-experimental): Antigravity CLI cannot run one.
+On another client, see [Automations on another client](automations.md#automations-on-another-client-experimental): Antigravity CLI and Codex CLI cannot run one.
 
 ## `observe` vs `act` — read this before you flip the switch
 

@@ -18,8 +18,10 @@ import {
   type DrainPassDeps,
   type DrainPlanResult
 } from './manifest-drain'
+import { cardStartingRefusal, letGoOfCard } from './card-launches'
 import {
   bindSessionCore,
+  holdCardForLaunch,
   listCardSlugs,
   manifestClientRefusal,
   planDispatchCore,
@@ -32,9 +34,10 @@ import { probeGitMeta } from './git-probe'
 import { getFleetFolders } from './fleet-model'
 import { isHibernated } from './hibernation'
 import { liveSessionKeys, resolveSessionAlias } from './pty'
-import { getUserProjectWipLimit } from './user-projects'
+import { detachFromSidebar, getUserProjectWipLimit } from './user-projects'
 import { createDrainBinder, setBindNotifier, setBootWaiter } from './missions/dispatch'
 import { awaitSessionBoot } from './mcp/session-boot'
+import { openAgentStart } from './agent-start'
 
 /**
  * T113 — the env-bound shell wiring the pure drain driver (`manifest-drain.ts`)
@@ -174,7 +177,11 @@ export function registerManifestDrain(
       const labels = ack?.labels
       if (!isLabels(labels)) return { ok: false }
       const res = await planDispatchCore(folder, slug, labels)
-      if (!res.ok) return { ok: false }
+      if (!res.ok) {
+        return res.code === 'card-starting'
+          ? { ok: false, reason: cardStartingRefusal(slug) }
+          : { ok: false }
+      }
       binder.planned(folder, slug)
       if (res.mode === 'auto') {
         return {
@@ -230,6 +237,7 @@ export function registerManifestDrain(
       // A card that is the work of a step spawns a session with the scoped verbs of that step (and not the
       // whole server): leave the note `pty:create` turns into its credential, keyed by where it spawns.
       const undoNote = await binder.beforeSpawn(folder, prompt)
+      const start = provider ? openAgentStart({ provider, folder, prompt }) : undefined
       try {
         const ack = await bridge.dispatch<{ sessionId?: string; error?: string }>(
           'session.dispatchCard',
@@ -243,6 +251,7 @@ export function registerManifestDrain(
               ? { bootOverride: { ...client } }
               : {}),
             ...(provider ? { provider } : {}),
+            ...(start ? { agentStart: start.ticket } : {}),
             // BUG-63: present ONLY for a worktree-substrate dispatch — the
             // renderer handler registers this folder (`registerFolderImmediate`,
             // BUG-40) BEFORE its own `dispatchCardSession` folder lookup runs.
@@ -260,20 +269,42 @@ export function registerManifestDrain(
           ack && typeof ack.error === 'string' && ack.error
             ? ack.error
             : 'session.dispatchCard returned no sessionId'
-        return { ok: false, reason }
+        return { ok: false, reason, refused: true }
       } catch (err) {
         undoNote()
         // A `CommandBridgeError` (`NO_WINDOW`/`TIMEOUT`) or any other throw —
         // its message IS the reason, never discarded (BUG-62).
         return { ok: false, reason: err instanceof Error ? err.message : String(err) }
+      } finally {
+        start?.end()
       }
     },
 
-    rollbackWorktree: async (repoRoot, path, createdBranch) =>
-      rollbackWorktree(repoRoot, path, createdBranch),
+    rollbackWorktree: async (repoRoot, path, createdBranch) => {
+      const done = await rollbackWorktree(repoRoot, path, createdBranch)
+      // The cut listed the folder, so its row goes too, as when the board takes back a worktree.
+      if (done.rolledBack) {
+        await detachFromSidebar(getWindow, path).catch((err) =>
+          console.warn(`[roadmap] the folder of ${path} stays listed:`, err)
+        )
+      }
+      return done
+    },
 
     // T545 D3: the flag can go off between the stamp and the drain; the card then fails, naming why.
     clientRefusal: (slug, provider, mission) => manifestClientRefusal(slug, provider, mission),
+
+    refusedApprovals: new Set<string>(),
+
+    holdCard: async (folder, slug) => {
+      const res = await holdCardForLaunch(folder, slug)
+      if (res.ok) return { ok: true, letGo: () => letGoOfCard(res.hold) }
+      if (res.code === 'card-starting') return { ok: false, reason: cardStartingRefusal(slug) }
+      if (res.code === 'card-bound') {
+        return { ok: false, reason: `CARD_BOUND: card "${slug}" already has a session` }
+      }
+      return { ok: false, reason: `${res.code}: card "${slug}" could not be read` }
+    },
 
     bindSession: async (folder, slug, sessionId, dispatchedWith, substrate, executedIn) =>
       (await bindSessionCore(folder, slug, sessionId, dispatchedWith, substrate, executedIn)).ok,

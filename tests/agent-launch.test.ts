@@ -8,7 +8,9 @@ import { join } from 'node:path'
 import { mkRealTmp } from './helpers/tmp'
 import type { AgentAdapter, LaunchRequest, Posture } from '../src/shared/agent-adapter'
 import { COPILOT_LAUNCH_CATALOG } from '../src/main/providers/copilot/launch-catalog'
+import { CODEX_LAUNCH_CATALOG } from '../src/main/providers/codex/launch-catalog'
 import { COPILOT_MANIFEST_DEFAULTS } from '../src/main/providers/copilot/adapter'
+import { declaresInstructionInjection } from '../src/main/adapter-registry'
 import { capabilityGates } from '../src/shared/capability-gates'
 import type { ClientLaunchConfig } from '../src/shared/client-settings'
 import {
@@ -295,6 +297,20 @@ describe('resolveAgentLaunch', () => {
       expect(d.calls[0].req.posture).toBeUndefined()
     })
 
+    it('a saved Read only the client no longer has starts nothing (T545 F8)', async () => {
+      const d = deps({
+        launchDefaults: async () => ({
+          catalog: CODEX_LAUNCH_CATALOG,
+          resolved: { posture: 'read-only' } as ClientLaunchConfig,
+          postures: []
+        })
+      })
+      await expect(
+        resolveAgentLaunch({ provider: 'copilot', cwd: '/w', harnuSessionId: 'h' }, d)
+      ).rejects.toThrow(/cannot start this version of Copilot CLI read-only, as you chose/)
+      expect(d.calls).toEqual([])
+    })
+
     it('drops saved effort and tool rules the manifest gates off (review finding 1)', async () => {
       const m = structuredClone(COPILOT_MANIFEST_DEFAULTS)
       m.launch.effort = false
@@ -309,6 +325,113 @@ describe('resolveAgentLaunch', () => {
       await resolveAgentLaunch({ provider: 'copilot', cwd: '/w', harnuSessionId: 'h' }, d)
       expect(d.calls[0].req.effort).toBeUndefined()
       expect(d.calls[0].req.options).toEqual({ addDirs: ['/x'] })
+    })
+
+    describe('what a client marks as a new session’s alone (T545 F8)', () => {
+      const CODEX = (resolved: Record<string, unknown>): Partial<AgentLaunchDeps> => ({
+        hasAdapter: (p) => p === 'codex',
+        launchDefaults: async () => ({
+          catalog: CODEX_LAUNCH_CATALOG,
+          resolved: resolved as ClientLaunchConfig,
+          postures: ['ask', 'read-only', 'bypass']
+        })
+      })
+      const all = { model: 'm', effort: 'high', posture: 'bypass', noAltScreen: true }
+      const row = { provider: 'codex', cwd: '/w', harnuSessionId: 'h' }
+
+      it('a new session has all of it', async () => {
+        const d = deps(CODEX(all))
+        await resolveAgentLaunch(row, d)
+        expect(d.calls[0].req).toMatchObject({ model: 'm', effort: 'high', posture: 'bypass' })
+      })
+
+      it('one opened again keeps its own: a saved Bypass does not widen a read-only one', async () => {
+        const d = deps(CODEX(all))
+        await resolveAgentLaunch({ ...row, resumeNativeId: 'thr-1' }, d)
+        expect(d.calls[0].op).toBe('resume')
+        expect(d.calls[0].req).not.toHaveProperty('model')
+        expect(d.calls[0].req).not.toHaveProperty('effort')
+        expect(d.calls[0].req).not.toHaveProperty('posture')
+        expect(d.calls[0].req.options).toEqual({ noAltScreen: true })
+      })
+
+      it('nor does what its row was started with, which the operator may have changed since', async () => {
+        const d = deps(CODEX({}))
+        const started = { model: 'm', effort: 'high', posture: 'bypass' } as const
+        await resolveAgentLaunch({ ...row, ...started, resumeNativeId: 'thr-1' }, d)
+        for (const key of ['model', 'effort', 'posture'])
+          expect(d.calls[0].req).not.toHaveProperty(key)
+      })
+
+      it('nor does it widen a copy', async () => {
+        const d = deps(CODEX(all))
+        d.adapterFor = () => ({
+          ...fakeAdapter(d.calls),
+          fork: async (req) => {
+            d.calls.push({ op: 'launch', req })
+            return { nativeId: 'thr-2', spec: { command: 'c', args: [], cwd: '/w', env: {} } }
+          }
+        })
+        await resolveAgentLaunch({ ...row, forkFromNativeId: 'thr-1' }, d)
+        expect(d.calls[0].req).not.toHaveProperty('posture')
+      })
+
+      it('a session an agent starts does not get a saved Bypass, but does get a saved Read only', async () => {
+        const wide = deps(CODEX(all))
+        await resolveAgentLaunch({ ...row, startedByAgent: true }, wide)
+        expect(wide.calls[0].req).not.toHaveProperty('posture')
+        expect(wide.calls[0].req).toMatchObject({ model: 'm', effort: 'high' })
+        const narrow = deps(CODEX({ posture: 'read-only' }))
+        await resolveAgentLaunch({ ...row, startedByAgent: true }, narrow)
+        expect(narrow.calls[0].req.posture).toBe('read-only')
+      })
+
+      it('the start Harnu makes for an agent is told apart (T545 stp-11)', async () => {
+        const told = async (opts: object): Promise<unknown> => {
+          const d = deps(CODEX({}))
+          d.adapterFor = () => ({
+            ...fakeAdapter(d.calls),
+            fork: async (req) => {
+              d.calls.push({ op: 'launch', req })
+              return { nativeId: 'thr-2', spec: { command: 'c', args: [], cwd: '/w', env: {} } }
+            }
+          })
+          await resolveAgentLaunch({ ...row, ...opts }, d)
+          const { unattended, askedByAgent } = d.calls[0].req
+          return unattended ? 'a model' : askedByAgent ? 'the operator, for an agent' : undefined
+        }
+        const again = { resumeNativeId: 'thr-1' }
+        const agents = { startedByAgent: true, unattended: true }
+        expect(await told(agents)).toBe('a model')
+        expect(await told({ startedByAgent: true })).toBe('the operator, for an agent')
+        expect(await told({ unattended: true })).toBeUndefined()
+        expect(await told({ ...agents, ...again })).toBeUndefined()
+        expect(await told({ ...agents, forkFromNativeId: 'thr-1' })).toBeUndefined()
+        expect(await told({})).toBeUndefined()
+        expect(await told(again)).toBeUndefined()
+      })
+
+      it('the saved settings are read as an agent’s session has them (T545 stp-11)', async () => {
+        const asked: unknown[] = []
+        for (const startedByAgent of [true, undefined]) {
+          const d = deps({
+            ...CODEX({}),
+            launchDefaults: async (...args) => {
+              asked.push(args[3])
+              return null
+            }
+          })
+          await resolveAgentLaunch({ ...row, ...(startedByAgent ? { startedByAgent } : {}) }, d)
+        }
+        expect(asked).toEqual([true, false])
+      })
+
+      it('Copilot, which marks nothing, resumes with its saved posture as before', async () => {
+        const d = deps(saved({ posture: 'plan' }))
+        const opts = { provider: 'copilot', cwd: '/w', harnuSessionId: 'h', startedByAgent: true }
+        await resolveAgentLaunch({ ...opts, resumeNativeId: 'n-1' }, d)
+        expect(d.calls[0].req.posture).toBe('plan')
+      })
     })
 
     it('passes a one-shot override from the New session dialog on top', async () => {
@@ -499,5 +622,120 @@ describe('resolveAgentLaunch: a client that returns its own session id (T545 E1)
     const out = await resolveAgentLaunch({ provider: 'copilot', cwd: '/w', harnuSessionId: 'h' }, d)
     expect(out.nativeId).toMatch(UUID)
     expect(d.calls[0].req.nativeId).toBe(out.nativeId)
+  })
+})
+
+describe('resolveAgentLaunch: a failed launch with no `endsRow` (BUG-24)', () => {
+  it('disarms the row and releases it', async () => {
+    const released: string[] = []
+    const cancelled: string[] = []
+    const d = deps({
+      hasAdapter: (p) => p === 'antigravity',
+      adapterFor: () =>
+        ({
+          ...fakeAdapter([]),
+          id: 'antigravity',
+          launch: async () => {
+            throw new Error('the handshake failed')
+          }
+        }) as AgentAdapter,
+      mintsSessionId: () => false,
+      noteLaunch: () => {},
+      cancelLaunch: (_p, row) => void cancelled.push(row),
+      releaseLaunch: (_p, row) => void released.push(row)
+    })
+    await expect(
+      resolveAgentLaunch({ provider: 'antigravity', cwd: '/w', harnuSessionId: 'h' }, d)
+    ).rejects.toThrow('the handshake failed')
+    expect(cancelled).toEqual(['h'])
+    expect(released).toEqual(['h'])
+  })
+})
+
+describe('forking a session of another client (T545 F5, task 4.2)', () => {
+  const opts = {
+    provider: 'copilot',
+    cwd: '/w',
+    harnuSessionId: 'h',
+    model: 'm',
+    forkFromNativeId: 'src-1'
+  }
+  const forking = (d: ReturnType<typeof deps>, result: { nativeId?: string } = {}): AgentAdapter =>
+    ({
+      ...fakeAdapter(d.calls),
+      fork: async (req: LaunchRequest) => {
+        d.calls.push({ op: 'fork', req })
+        return { spec: { command: 'c', args: [], cwd: '/w', env: {}, secretEnv: [] }, ...result }
+      }
+    }) as AgentAdapter
+
+  it('goes to the adapter with the source, and binds what a client that names its own returned', async () => {
+    const noted: string[] = []
+    const d = deps({ mintsSessionId: () => false, noteLaunch: (_p, row) => noted.push(row) })
+    d.adapterFor = () => forking(d, { nativeId: 'copy-1' })
+    expect((await resolveAgentLaunch(opts, d)).nativeId).toBe('copy-1')
+    expect(d.calls).toEqual([
+      { op: 'fork', req: { harnuSessionId: 'h', cwd: '/w', model: 'm', fromNativeId: 'src-1' } }
+    ])
+    expect(noted).toEqual(['h'])
+  })
+
+  it('a client whose ids Harnu mints gets one for the copy', async () => {
+    const d = deps()
+    d.adapterFor = () => forking(d)
+    const { nativeId } = await resolveAgentLaunch(opts, d)
+    expect(nativeId).toMatch(UUID)
+    expect(d.calls[0].req).toMatchObject({ fromNativeId: 'src-1', nativeId })
+  })
+
+  it('a client that cannot fork is told so; nothing is launched in its place', async () => {
+    const d = deps()
+    const err = await resolveAgentLaunch(opts, d).catch((e) => e)
+    expect(err.code).toBe('NO_FORK')
+    expect(d.calls).toEqual([])
+  })
+})
+
+describe('Harnu’s instructions for another client (T545 F5, task 4.3)', () => {
+  const opts = (asked: string[]) => ({
+    provider: 'copilot',
+    cwd: '/w',
+    harnuSessionId: 'h',
+    instructions: async () => {
+      asked.push('instructions')
+      return 'You run inside Harnu.'
+    }
+  })
+
+  it('reach a client that takes them, new and resumed', async () => {
+    const d = deps({ injectsInstructions: () => true })
+    d.adapterFor = () => ({ ...fakeAdapter(d.calls), instructionsOnResume: true })
+    await resolveAgentLaunch(opts([]), d)
+    await resolveAgentLaunch({ ...opts([]), resumeNativeId: 'n-1' }, d)
+    expect(d.calls.map((c) => [c.op, c.req.instructions])).toEqual([
+      ['launch', 'You run inside Harnu.'],
+      ['resume', 'You run inside Harnu.']
+    ])
+  })
+
+  it('a client that takes none is launched as before, and nobody composes them', async () => {
+    const asked: string[] = []
+    const d = deps({ injectsInstructions: () => false })
+    const { nativeId } = await resolveAgentLaunch(opts(asked), d)
+    expect(d.calls).toEqual([{ op: 'launch', req: { harnuSessionId: 'h', cwd: '/w', nativeId } }])
+    expect(asked).toEqual([])
+  })
+
+  it('switched off in Settings, there is nothing to send', async () => {
+    const d = deps({ injectsInstructions: () => true })
+    await resolveAgentLaunch({ ...opts([]), instructions: async () => '' }, d)
+    expect(d.calls[0].req).not.toHaveProperty('instructions')
+  })
+
+  it('Codex and Antigravity (E8) take them; Copilot launches as it did', () => {
+    expect(declaresInstructionInjection('codex')).toBe(true)
+    expect(declaresInstructionInjection('antigravity')).toBe(true)
+    expect(declaresInstructionInjection('copilot')).toBe(false)
+    expect(declaresInstructionInjection('nobody')).toBe(false)
   })
 })

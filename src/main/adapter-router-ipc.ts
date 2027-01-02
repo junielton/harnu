@@ -19,6 +19,7 @@ import {
   addRouterSink,
   adapterBindings,
   firstEventMs,
+  readsHooks,
   sessionAddress,
   startAdapterRouter
 } from './adapter-router'
@@ -29,7 +30,10 @@ import {
   signalSnapshot,
   type SessionSignalWire
 } from './session-signal'
+import { serverPort } from './server-port'
 import { runFile } from './spawn-runner'
+import { ingestAdapterTelemetry } from './telemetry-store'
+import { DEFAULT_SESSION_PROVIDER } from '../shared/session-id'
 import {
   adapterFor,
   cleanupDisabledClients,
@@ -37,6 +41,7 @@ import {
   listsOnlyOwnSessions,
   livenessCountsFromFor,
   MANIFEST_WARM_DELAY_MS,
+  mintsSessionIdFor,
   probeManifest
 } from './adapter-registry'
 import { refreshAdapterSessions, startAdapterSessionSource } from './adapter-sessions'
@@ -50,7 +55,10 @@ import { join } from 'node:path'
 import { applyProviderSessions } from './fleet-model'
 import { loadExperimentalClients } from './experimental-clients'
 import { readExperimentalClientsSetting } from './settings'
+import { observeRouted } from './detect/task-state-hub'
+import { resolveSessionAlias } from './pty'
 import { messagePromptPort } from './message-delivery'
+import { armedFolderOf } from './orchestrator-guard'
 
 /** One `identity.bound`, as the renderer reads it. */
 export interface IdentityBoundWire {
@@ -58,6 +66,15 @@ export interface IdentityBoundWire {
   nativeId: string
   /** The address the session is known by from now on (the bare id for Claude). */
   address: string
+  /** The client named the session itself, so the id names one that exists. False: Harnu chose the id. */
+  idFromClient: boolean
+}
+
+/** A row's binding was dropped: its session was let go of. */
+export interface IdentityReleasedWire {
+  harnuSessionId: string
+  /** Its terminal had just made the conversation it was on, and nothing was said in it. */
+  blank?: true
 }
 
 let adapterNoticeSink: ((n: AdapterNotice) => unknown) | null = null
@@ -65,6 +82,14 @@ let adapterNoticeSink: ((n: AdapterNotice) => unknown) | null = null
 /** T545 E6: where an adapter's notice is shown; main sets it once the command bridge exists. */
 export function setAdapterNoticeSink(fn: ((n: AdapterNotice) => unknown) | null): void {
   adapterNoticeSink = fn
+}
+
+/** T545 F5: a signal of a row that moved, and then went on with a session that has no row yet. */
+function atItsRow(wire: SessionSignalWire): SessionSignalWire {
+  const row = resolveSessionAlias(wire.harnuSessionId)
+  return row === wire.harnuSessionId || row === wire.nativeId
+    ? wire
+    : { ...wire, harnuSessionId: row }
 }
 
 export function registerAdapterRouter(getWindow: () => BrowserWindow | null): void {
@@ -80,15 +105,37 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
   addRouterSink(({ provider, address, event }) => {
     if (event.type !== 'identity.bound') return
     // T545 D2: a client's fresh launch lands as its own row at once, not at the next listing.
-    void refreshAdapterSessions(provider)
+    void refreshAdapterSessions(provider, { fresh: true })
     const win = getWindow()
     if (!win || win.isDestroyed()) return
     const wire: IdentityBoundWire = {
-      harnuSessionId: event.harnuSessionId,
+      // T545 F5: the row as it is now. Its terminal can go on with another session after it moved.
+      harnuSessionId: resolveSessionAlias(event.harnuSessionId),
       nativeId: event.nativeId,
-      address: address || sessionAddress(provider, event.nativeId)
+      address: address || sessionAddress(provider, event.nativeId),
+      idFromClient: !mintsSessionIdFor(provider)
     }
     win.webContents.send('adapter:identity-bound', wire)
+  })
+  // T545 F5: a client can list a conversation only once it has a turn, so its row is looked for when a
+  // turn starts or ends, until it has it. A client with hooks keeps to its own listing's pace.
+  addRouterSink(({ provider, event }) => {
+    if (event.type !== 'state.changed' || readsHooks(provider)) return
+    const { harnuSessionId: row, nativeId } = event.ref
+    if (row === undefined || nativeId === undefined || resolveSessionAlias(row) === nativeId) return
+    void refreshAdapterSessions(provider, { fresh: true })
+  })
+  // T545 F5: the rows whose terminal is on a conversation it just made, until a turn starts there. One
+  // Harnu lost sight of can have had a turn.
+  const blank = new Set<string>()
+  addRouterSink(({ event }) => {
+    const row = event.ref.harnuSessionId
+    if (event.type === 'identity.bound') {
+      if (event.blank) blank.add(event.harnuSessionId)
+      else blank.delete(event.harnuSessionId)
+    } else if (event.type === 'state.changed' && event.state !== 'idle' && row !== undefined) {
+      blank.delete(row)
+    }
   })
   // T545 C5: the event channel's liveness (M) and the adapter's `unknown`, per launched session.
   const signals = createSignalMonitor({
@@ -104,24 +151,41 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
     onChange: (wire) => {
       const win = getWindow()
       if (!win || win.isDestroyed()) return
-      win.webContents.send('adapter:signal', wire)
+      win.webContents.send('adapter:signal', atItsRow(wire))
     }
   })
   installSignalMonitor(signals)
   addRouterSink((routed) => signals.observe(routed))
+  // T545 F5: the state of a client without hooks, for the dot and everything else that reads it.
+  addRouterSink((routed) => observeRouted(routed, getWindow, resolveSessionAlias))
+  // T545 F5: its context and tokens, for the footer. Claude's come from the status line.
+  addRouterSink(({ provider, address, event }) => {
+    if (provider === DEFAULT_SESSION_PROVIDER) return
+    const row = event.ref.harnuSessionId
+    const key = row !== undefined ? resolveSessionAlias(row) : address
+    if (key) ingestAdapterTelemetry(key, event)
+  })
   // T545 E1: an early event dropped before its binding leaves the awaiting rows with "no signal".
   addDropSink((_provider, rows) => signals.noteDropped(rows))
-  ipcMain.handle('adapter:signals', (): SessionSignalWire[] => signalSnapshot())
+  ipcMain.handle('adapter:signals', (): SessionSignalWire[] => signalSnapshot().map(atItsRow))
   addReleaseSink((harnuSessionId) => {
+    const wasBlank = blank.delete(harnuSessionId)
     const win = getWindow()
     if (!win || win.isDestroyed()) return
-    win.webContents.send('adapter:identity-released', { harnuSessionId })
+    for (const row of new Set([harnuSessionId, resolveSessionAlias(harnuSessionId)])) {
+      const wire: IdentityReleasedWire = {
+        harnuSessionId: row,
+        ...(wasBlank ? { blank: true } : {})
+      }
+      win.webContents.send('adapter:identity-released', wire)
+    }
   })
   ipcMain.handle('adapter:bindings', (): IdentityBoundWire[] =>
     adapterBindings().map((b) => ({
-      harnuSessionId: b.harnuSessionId,
+      harnuSessionId: resolveSessionAlias(b.harnuSessionId),
       nativeId: b.nativeId,
-      address: sessionAddress(b.provider, b.nativeId)
+      address: sessionAddress(b.provider, b.nativeId),
+      idFromClient: !mintsSessionIdFor(b.provider)
     }))
   )
   const log = {
@@ -154,7 +218,11 @@ export function registerAdapterRouter(getWindow: () => BrowserWindow | null): vo
               log,
               // T545 D7: a terminal client's adapter pastes a message notice at an idle prompt.
               prompt: messagePromptPort,
-              runFile: (file, args, opts) => runFile(file, args, opts)
+              runFile: (file, args, opts) => runFile(file, args, opts),
+              // T545 F3: a server-shaped adapter runs its server through the host.
+              servers: serverPort(),
+              // T545 F6: an orchestrator session is never opened without its guard.
+              armedFolderOf
             },
             {
               // T545 E5: a client that lists only its own sessions reads them from the ledger.

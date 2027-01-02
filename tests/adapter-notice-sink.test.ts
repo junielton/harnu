@@ -29,7 +29,10 @@ vi.mock('../src/main/adapter-registry', async (original) => ({
   cleanupDisabledClients: async (): Promise<void> => {},
   knownProviders: (): string[] => []
 }))
-vi.mock('../src/main/experimental-clients', () => ({ loadExperimentalClients: async () => {} }))
+vi.mock('../src/main/experimental-clients', async (original) => ({
+  ...(await original<typeof import('../src/main/experimental-clients')>()),
+  loadExperimentalClients: async (): Promise<void> => {}
+}))
 vi.mock('../src/main/settings', () => ({ readExperimentalClientsSetting: async () => [] }))
 vi.mock('../src/main/adapter-sessions', () => ({
   refreshAdapterSessions: async (): Promise<void> => {},

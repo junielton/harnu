@@ -47,6 +47,8 @@ export interface WireSpawnOptions {
   priority?: number
   /** Start it in its own session and let it outlive the helper (an editor launch). Needs `stdio: 'ignore'`. */
   detached?: boolean
+  /** T545 F3: lead its own process group; `kill` and the helper's `killAll` signal the group. POSIX only. */
+  group?: boolean
 }
 
 export type ToHelper =

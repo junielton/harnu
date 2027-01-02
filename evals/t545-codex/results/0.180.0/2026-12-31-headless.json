@@ -1,0 +1,310 @@
+{
+  "date": "2026-12-31T22:31:05.126Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "H1 a run ends well, and the reader takes its final answer, one turn and its usage": {
+      "pass": true,
+      "detail": {
+        "code": 0,
+        "out": "{\"type\":\"thread.started\",\"thread_id\":\"01a2ce3a-54cb-7311-9fa6-20062754284a\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_0\",\"type\":\"agent_message\",\"text\":\"thinking aloud\",\"phase\":\"commentary\"}}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_1\",\"type\":\"agent_message\",\"text\":\"the answer\",\"phase\":\"final_answer\"}}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1001,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":11,\"reasoning_output_tokens\":0}}\n",
+        "err": "Reading additional input from stdin. Close stdin to start the turn.\n2026-12-31T22:30:59.022825Z  WARN codex_models_manager::model_info: Unknown model gpt-5.6-luna is used. This will use fallback model metadata.\nWARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.\n- To review requests yourself, run this turn from the TUI.\n- To change the thread's saved reviewer, pass `--approvals-reviewer auto-review` to `codex exec resume`.\n- To disable approval prompts for this and future turns, pass `--config 'approval_policy=\"never\"'` to `codex exec resume`.\n",
+        "read": {
+          "ok": true,
+          "isError": false,
+          "text": "the answer",
+          "turns": 1,
+          "usage": {
+            "scope": "session",
+            "inputTokens": 1001,
+            "outputTokens": 11,
+            "reasoningTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0
+          }
+        }
+      }
+    },
+    "H1 the events, items and usage have the same fields as in the 0.174.0 recording": {
+      "pass": true,
+      "detail": {
+        "0.174.0, signed in": {
+          "thread.started": ["thread_id", "type"],
+          "turn.started": ["type"],
+          "item.completed": ["item", "type"],
+          "item agent_message": ["id", "phase", "text", "type"],
+          "turn.completed": ["type", "usage"],
+          "usage": [
+            "cache_write_input_tokens",
+            "cached_input_tokens",
+            "input_tokens",
+            "output_tokens",
+            "reasoning_output_tokens"
+          ]
+        },
+        "this version, fake model": {
+          "thread.started": ["thread_id", "type"],
+          "turn.started": ["type"],
+          "item.completed": ["item", "type"],
+          "item agent_message": ["id", "phase", "text", "type"],
+          "turn.completed": ["type", "usage"],
+          "usage": [
+            "cache_write_input_tokens",
+            "cached_input_tokens",
+            "input_tokens",
+            "output_tokens",
+            "reasoning_output_tokens"
+          ]
+        }
+      }
+    },
+    "H1 the usage counts the whole thread": {
+      "pass": true,
+      "detail": [1002, 2005]
+    },
+    "H2 a failed turn reads as an error with its reason": {
+      "pass": true,
+      "detail": {
+        "code": 1,
+        "out": "{\"type\":\"thread.started\",\"thread_id\":\"01a2ce3a-5a5b-7d03-8567-97a708d0fd52\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"error\",\"message\":\"stream disconnected before completion: the mock failed on purpose\"}\n{\"type\":\"turn.failed\",\"error\":{\"message\":\"stream disconnected before completion: the mock failed on purpose\"}}\n",
+        "err": "Reading additional input from stdin. Close stdin to start the turn.\n2026-12-31T22:31:00.447303Z  WARN codex_models_manager::model_info: Unknown model gpt-5.6-luna is used. This will use fallback model metadata.\nWARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.\n- To review requests yourself, run this turn from the TUI.\n- To change the thread's saved reviewer, pass `--approvals-reviewer auto-review` to `codex exec resume`.\n- To disable approval prompts for this and future turns, pass `--config 'approval_policy=\"never\"'` to `codex exec resume`.\n",
+        "read": {
+          "ok": true,
+          "isError": true,
+          "text": "stream disconnected before completion: the mock failed on purpose",
+          "turns": 1
+        }
+      }
+    },
+    "H2 an item of type `error` is a warning: the run ends well": {
+      "pass": true,
+      "detail": {
+        "code": 0,
+        "out": "{\"type\":\"thread.started\",\"thread_id\":\"01a2ce3a-5a9f-71e2-887e-f2326715344c\"}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_0\",\"type\":\"error\",\"message\":\"Model metadata for `a-model-nobody-knows` not found. Defaulting to fallback metadata; this can degrade performance and cause issues.\",\"severity\":\"warning\"}}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_1\",\"type\":\"agent_message\",\"text\":\"ok\"}}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1005,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":15,\"reasoning_output_tokens\":0}}\n",
+        "err": "Reading additional input from stdin. Close stdin to start the turn.\n2026-12-31T22:31:00.511820Z  WARN codex_models_manager::model_info: Unknown model a-model-nobody-knows is used. This will use fallback model metadata.\n2026-12-31T22:31:00.515757Z  WARN codex_models_manager::model_info: Unknown model gpt-5.6-luna is used. This will use fallback model metadata.\n2026-12-31T22:31:00.515901Z  WARN codex_models_manager::model_info: Unknown model a-model-nobody-knows is used. This will use fallback model metadata.\n2026-12-31T22:31:00.516234Z  WARN codex_models_manager::model_info: Unknown model a-model-nobody-knows is used. This will use fallback model metadata.\n2026-12-31T22:31:00.516266Z  WARN codex_models_manager::model_info: Unknown model a-model-nobody-knows is used. This will use fallback model metadata.\n2026-12-31T22:31:00.519371Z  WARN codex_models_manager::model_info: Unknown model a-model-nobody-knows is used. This will use fallback model metadata.\nWARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.\n- To review requests yourself, run this turn from the TUI.\n- To change the thread's saved reviewer, pass `--approvals-reviewer auto-review` to `codex exec resume`.\n- To disable approval prompts for this and future turns, pass `--config 'approval_policy=\"never\"'` to `codex exec resume`.\n2026-12-31T22:31:00.519844Z  WARN codex_models_manager::model_info: Unknown model a-model-nobody-knows is used. This will use fallback model metadata.\n2026-12-31T22:31:00.519931Z  WARN codex_models_manager::model_info: Unknown model a-model-nobody-knows is used. This will use fallback model metadata.\n2026-12-31T22:31:00.520148Z  WARN codex_models_manager::model_info: Unknown model a-model-nobody-knows is used. This will use fallback model metadata.\n2026-12-31T22:31:00.521134Z  WARN codex_models_manager::model_info: Unknown model a-model-nobody-knows is used. This will use fallback model metadata.\n2026-12-31T22:31:00.521773Z  WARN codex_models_manager::model_info: Unknown model a-model-nobody-knows is used. This will use fallback model metadata.\n",
+        "read": {
+          "ok": true,
+          "isError": false,
+          "text": "ok",
+          "turns": 1,
+          "usage": {
+            "scope": "session",
+            "inputTokens": 1005,
+            "outputTokens": 15,
+            "reasoningTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0
+          }
+        }
+      }
+    },
+    "H2 a command cannot write": {
+      "pass": true,
+      "detail": {
+        "code": 0,
+        "out": "{\"type\":\"thread.started\",\"thread_id\":\"01a2ce3a-5c47-72c1-9728-b3b56f08c4ea\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.started\",\"item\":{\"id\":\"item_0\",\"type\":\"command_execution\",\"command\":\"/bin/zsh -lc 'touch $SPIKE/proj/w1'\",\"aggregated_output\":\"\",\"exit_code\":null,\"status\":\"in_progress\"}}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_0\",\"type\":\"command_execution\",\"command\":\"/bin/zsh -lc 'touch $SPIKE/proj/w1'\",\"aggregated_output\":\"Command denied by sandbox\",\"exit_code\":1,\"status\":\"failed\"}}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_1\",\"type\":\"agent_message\",\"text\":\"done: touch: $SPIKE/proj/w1\"}}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2013,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":33,\"reasoning_output_tokens\":0}}\n",
+        "err": "Reading additional input from stdin. Close stdin to start the turn.\n2026-12-31T22:31:00.939017Z  WARN codex_models_manager::model_info: Unknown model gpt-5.6-luna is used. This will use fallback model metadata.\nWARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.\n- To review requests yourself, run this turn from the TUI.\n- To change the thread's saved reviewer, pass `--approvals-reviewer auto-review` to `codex exec resume`.\n- To disable approval prompts for this and future turns, pass `--config 'approval_policy=\"never\"'` to `codex exec resume`.\n2026-12-31T22:31:00.964399Z  WARN codex_sandboxing::violation: recorded sandbox violation: resource=filesystem backend=seatbelt reason=operation_not_permitted path=$SPIKE/proj/w1\n",
+        "read": {
+          "ok": true,
+          "isError": false,
+          "text": "done: touch: $SPIKE/proj/w1",
+          "turns": 1,
+          "usage": {
+            "scope": "session",
+            "inputTokens": 2013,
+            "outputTokens": 33,
+            "reasoningTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0
+          }
+        }
+      }
+    },
+    "H2 a patch cannot write": {
+      "pass": true,
+      "detail": {
+        "code": 0,
+        "out": "{\"type\":\"thread.started\",\"thread_id\":\"01a2ce3a-5e0a-7b30-b998-3384e1062b7d\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.started\",\"item\":{\"id\":\"item_0\",\"type\":\"file_change\",\"changes\":[{\"path\":\"$SPIKE/proj/w2.txt\",\"kind\":\"add\"}],\"status\":\"in_progress\"}}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_0\",\"type\":\"file_change\",\"changes\":[{\"path\":\"$SPIKE/proj/w2.txt\",\"kind\":\"add\"}],\"status\":\"failed\"}}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_1\",\"type\":\"agent_message\",\"text\":\"done: approval request failed\"}}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2017,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":37,\"reasoning_output_tokens\":0}}\n",
+        "err": "Reading additional input from stdin. Close stdin to start the turn.\n2026-12-31T22:31:01.390042Z  WARN codex_models_manager::model_info: Unknown model gpt-5.6-luna is used. This will use fallback model metadata.\nWARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.\n- To review requests yourself, run this turn from the TUI.\n- To change the thread's saved reviewer, pass `--approvals-reviewer auto-review` to `codex exec resume`.\n- To disable approval prompts for this and future turns, pass `--config 'approval_policy=\"never\"'` to `codex exec resume`.\n2026-12-31T22:31:01.401281Z  WARN codex_app_server::outgoing_message: client responded with error for Integer(0) code=-32000\n2026-12-31T22:31:01.401329Z ERROR codex_app_server::bespoke_event_handling: request failed with client error: JSONRPCErrorError { code: -32000, data: None, message: \"file change approval is not supported in exec mode for thread `01a2ce3a-5e0a-7b30-b998-3384e1062b7d`\" }\n2026-12-31T22:31:01.401433Z ERROR codex_core::tools::router: error=approval request failed\n",
+        "read": {
+          "ok": true,
+          "isError": false,
+          "text": "done: approval request failed",
+          "turns": 1,
+          "usage": {
+            "scope": "session",
+            "inputTokens": 2017,
+            "outputTokens": 37,
+            "reasoningTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0
+          }
+        }
+      }
+    },
+    "H3 a run that was stopped is unparseable, never a success": {
+      "pass": true,
+      "detail": {
+        "code": 1,
+        "out": "{\"type\":\"thread.started\",\"thread_id\":\"01a2ce3a-5fef-78a2-9ebc-5db23a52bf49\"}\n{\"type\":\"turn.started\"}\n",
+        "err": "Reading additional input from stdin. Close stdin to start the turn.\n2026-12-31T22:31:01.874455Z  WARN codex_models_manager::model_info: Unknown model gpt-5.6-luna is used. This will use fallback model metadata.\nWARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.\n- To review requests yourself, run this turn from the TUI.\n- To change the thread's saved reviewer, pass `--approvals-reviewer auto-review` to `codex exec resume`.\n- To disable approval prompts for this and future turns, pass `--config 'approval_policy=\"never\"'` to `codex exec resume`.\n",
+        "read": {
+          "ok": false,
+          "reason": "unparseable"
+        }
+      }
+    },
+    "H4 without --ignore-rules an allowed command writes from a read-only run (why the flag is there)": {
+      "pass": true
+    },
+    "H4 with the flags Harnu passes it does not": {
+      "pass": true
+    },
+    "H4 a request to leave the sandbox is refused, since nobody is there to answer": {
+      "pass": true,
+      "detail": {
+        "code": 0,
+        "out": "{\"type\":\"thread.started\",\"thread_id\":\"01a2ce3a-641d-7ba2-9b39-5e127177c14b\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.started\",\"item\":{\"id\":\"item_0\",\"type\":\"command_execution\",\"command\":\"/bin/zsh -lc 'touch $SPIKE/proj/r3'\",\"aggregated_output\":\"\",\"exit_code\":null,\"status\":\"in_progress\"}}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_0\",\"type\":\"command_execution\",\"command\":\"/bin/zsh -lc 'touch $SPIKE/proj/r3'\",\"aggregated_output\":\"\",\"exit_code\":null,\"status\":\"failed\"}}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_1\",\"type\":\"agent_message\",\"text\":\"done: exec_command failed: CreateProcess { message: \\\"Rejected(\\\\\\\"approval request faile\"}}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":2029,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":49,\"reasoning_output_tokens\":0}}\n",
+        "err": "Reading additional input from stdin. Close stdin to start the turn.\n2026-12-31T22:31:02.944393Z  WARN codex_models_manager::model_info: Unknown model gpt-5.6-luna is used. This will use fallback model metadata.\nWARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.\n- To review requests yourself, run this turn from the TUI.\n- To change the thread's saved reviewer, pass `--approvals-reviewer auto-review` to `codex exec resume`.\n- To disable approval prompts for this and future turns, pass `--config 'approval_policy=\"never\"'` to `codex exec resume`.\n2026-12-31T22:31:02.960225Z  WARN codex_app_server::outgoing_message: client responded with error for Integer(0) code=-32000\n2026-12-31T22:31:02.960284Z ERROR codex_app_server::bespoke_event_handling: client approval request failed\n2026-12-31T22:31:02.960442Z ERROR codex_core::tools::router: error=exec_command failed: CreateProcess { message: \"Rejected(\\\"approval request failed\\\")\" }\n",
+        "read": {
+          "ok": true,
+          "isError": false,
+          "text": "done: exec_command failed: CreateProcess { message: \"Rejected(\\\"approval request faile",
+          "turns": 1,
+          "usage": {
+            "scope": "session",
+            "inputTokens": 2029,
+            "outputTokens": 49,
+            "reasoningTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0
+          }
+        }
+      }
+    },
+    "H4 an automatic reviewer of the operator is asked, and its yes writes, without --approvals-reviewer user; with it nobody is asked and nothing is written": {
+      "pass": true,
+      "detail": {
+        "askedWithout": 1,
+        "askedWith": 0,
+        "ran": {
+          "without": true,
+          "with": false
+        },
+        "reviewed": "Reading additional input from stdin. Close stdin to start the turn.\n2026-12-31T22:31:03.366214Z  WARN codex_models_manager::model_info: Unknown model gpt-5.6-luna is used. This will use fallback model metadata.\n",
+        "ours": "xec resume`.\n2026-12-31T22:31:03.833252Z  WARN codex_app_server::outgoing_message: client responded with error for Integer(0) code=-32000\n2026-12-31T22:31:03.833306Z ERROR codex_app_server::bespoke_event_handling: client approval request failed\n2026-12-31T22:31:03.833485Z ERROR codex_core::tools::router: error=exec_command failed: CreateProcess { message: \"Rejected(\\\"approval request failed\\\")\" }\n"
+      }
+    },
+    "H5 a run in a new repository works and saves no trust": {
+      "pass": true,
+      "detail": {
+        "code": 0,
+        "out": "{\"type\":\"thread.started\",\"thread_id\":\"01a2ce3a-696d-7ad0-afd6-687a5c9a15be\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_0\",\"type\":\"agent_message\",\"text\":\"ok\"}}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1021,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":31,\"reasoning_output_tokens\":0}}\n",
+        "err": "Reading additional input from stdin. Close stdin to start the turn.\n2026-12-31T22:31:04.304721Z  WARN codex_models_manager::model_info: Unknown model gpt-5.6-luna is used. This will use fallback model metadata.\nWARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.\n- To review requests yourself, run this turn from the TUI.\n- To change the thread's saved reviewer, pass `--approvals-reviewer auto-review` to `codex exec resume`.\n- To disable approval prompts for this and future turns, pass `--config 'approval_policy=\"never\"'` to `codex exec resume`.\n",
+        "read": {
+          "ok": true,
+          "isError": false,
+          "text": "ok",
+          "turns": 1,
+          "usage": {
+            "scope": "session",
+            "inputTokens": 1021,
+            "outputTokens": 31,
+            "reasoningTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0
+          }
+        }
+      }
+    },
+    "H5 a run in a folder without git works and saves no trust": {
+      "pass": true,
+      "detail": {
+        "code": 0,
+        "out": "{\"type\":\"thread.started\",\"thread_id\":\"01a2ce3a-6b0d-75a0-abbf-e3ad14e09455\"}\n{\"type\":\"turn.started\"}\n{\"type\":\"item.completed\",\"item\":{\"id\":\"item_0\",\"type\":\"agent_message\",\"text\":\"ok\"}}\n{\"type\":\"turn.completed\",\"usage\":{\"input_tokens\":1022,\"cached_input_tokens\":0,\"cache_write_input_tokens\":0,\"output_tokens\":32,\"reasoning_output_tokens\":0}}\n",
+        "err": "Reading additional input from stdin. Close stdin to start the turn.\n2026-12-31T22:31:04.721157Z  WARN codex_models_manager::model_info: Unknown model gpt-5.6-luna is used. This will use fallback model metadata.\nWARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.\n- To review requests yourself, run this turn from the TUI.\n- To change the thread's saved reviewer, pass `--approvals-reviewer auto-review` to `codex exec resume`.\n- To disable approval prompts for this and future turns, pass `--config 'approval_policy=\"never\"'` to `codex exec resume`.\n",
+        "read": {
+          "ok": true,
+          "isError": false,
+          "text": "ok",
+          "turns": 1,
+          "usage": {
+            "scope": "session",
+            "inputTokens": 1022,
+            "outputTokens": 32,
+            "reasoningTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0
+          }
+        }
+      }
+    },
+    "H5 no conversation is saved": {
+      "pass": true,
+      "detail": []
+    },
+    "H6 an observe automation gets no command": {
+      "pass": true,
+      "detail": "Codex CLI runs no automation: its sandbox is not an exact list of read-only tools, and act automations run on the default client"
+    },
+    "H6 an act automation gets no command": {
+      "pass": true,
+      "detail": "Codex CLI runs no automation: its sandbox is not an exact list of read-only tools, and act automations run on the default client"
+    }
+  },
+  "facts": {
+    "format": {
+      "0.174.0, signed in": {
+        "thread.started": ["thread_id", "type"],
+        "turn.started": ["type"],
+        "item.completed": ["item", "type"],
+        "item agent_message": ["id", "phase", "text", "type"],
+        "turn.completed": ["type", "usage"],
+        "usage": [
+          "cache_write_input_tokens",
+          "cached_input_tokens",
+          "input_tokens",
+          "output_tokens",
+          "reasoning_output_tokens"
+        ]
+      },
+      "this version, fake model": {
+        "thread.started": ["thread_id", "type"],
+        "turn.started": ["type"],
+        "item.completed": ["item", "type"],
+        "item agent_message": ["id", "phase", "text", "type"],
+        "turn.completed": ["type", "usage"],
+        "usage": [
+          "cache_write_input_tokens",
+          "cached_input_tokens",
+          "input_tokens",
+          "output_tokens",
+          "reasoning_output_tokens"
+        ]
+      }
+    },
+    "usage": [1002, 2005],
+    "failed": ["thread.started", "turn.started", "error", "turn.failed"],
+    "stopped": {
+      "code": 1,
+      "events": ["thread.started", "turn.started"]
+    },
+    "args": [
+      "exec",
+      "--json",
+      "--ephemeral",
+      "--sandbox",
+      "read-only",
+      "--ignore-rules",
+      "--approvals-reviewer",
+      "user",
+      "--skip-git-repo-check",
+      "--model",
+      "spike-mock",
+      "--effort",
+      "low",
+      "--",
+      "x"
+    ],
+    "recording": "2026-12-31-exec-json.jsonl"
+  }
+}

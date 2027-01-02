@@ -55,7 +55,7 @@ const first = computed(() => props.session.cards[0])
 /** The row of the cards with no session is named for where they come from, with no folder. */
 const sessionless = computed(() => props.session.sessionId === SESSIONLESS_KEY)
 // One lookup by id into the store's index: naming a session never scans the folders (BUG-261).
-const known = computed(() => sessions.sessionIndex.get(props.session.sessionId))
+const known = computed(() => sessions.sessionIndex.get(sessions.rowIdOf(props.session.sessionId)))
 const name = computed(() => {
   if (sessionless.value) return t('automations.title')
   const s = known.value?.session

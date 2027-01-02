@@ -150,7 +150,7 @@ adapter** first, so the plumbing is proven before Codex depends on it.
 
 ## 4. What is new for Codex
 
-1. **A JSON-RPC client** over a Unix socket (`node:net`, newline-delimited JSON per P8), with request ids, server
+1. **A JSON-RPC client** over a Unix socket (F1: WebSocket over the socket, not newline-delimited JSON; F2–F4 planning, 2026-12-21: through the `ws` package), with request ids, server
    requests answered later, reconnect, and a filter so streaming deltas (`item/agentMessage/delta`,
    `item/commandExecution/outputDelta`, reasoning deltas) are dropped at the socket and never reach the main
    thread's event fan-out (ADR-0028 §10, the OpenCode stream-filter rule). Codex has no server-side filter that the
@@ -219,6 +219,12 @@ and `toolCallGate` reads `none` for them; Settings → Clients says "Trust Harnu
 
 Only `PreToolUse` is installed, and only for the guard. Approvals do not use `PermissionRequest` (§5.3).
 
+**As built (F6, 0.180.0):** the entry goes in each thread's `config`, not on the command line; its command is
+`/bin/sh '<userData>/codex/harnu-hook.sh' preToolUse`; the script denies by exit code 2. The matcher is `apply_patch`: a
+promoted Codex session gets the access a promoted Claude session has, whose guard sees only the edit tools (the
+operator's decision, 2026-12-31). Shell commands and MCP tools are not judged, so the hook does not run for them. Both
+unverified points above hold, but for `write_stdin`, which runs no hook. See `docs/studies/T545-F6-codex-guard.md`.
+
 **Also unverified, and blocking `toolCallGate: per-call`:** that `PreToolUse` fires for every call (shell,
 `apply_patch`, MCP) under `approval_policy = never` and `danger-full-access`, and what Codex does when the hook
 times out or exits non-zero. Copilot let a timed-out hook's call run (D1 Global Constraints); Codex's default hook
@@ -264,28 +270,32 @@ their **live state** reads `unknown` (D-7).
 
 "Gate" means the flag starts off and a later unit or a check turns it on.
 
-| Flag                    | Codex declares                                   | Basis                                                                                                                                                                                                      |
-| ----------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `mintsSessionId`        | `false`                                          | P7: no id on `thread/start`. Binding is exact through Harnu's own `thread/start` (§5.1).                                                                                                                   |
-| `resume`                | `true` after F5                                  | `thread/resume` stable (P6), `codex resume <id> --remote` (P5). TUI attach to a Harnu-created thread **unverified** (F1 S1).                                                                               |
-| `fork`                  | gate: `false` until F5 tests it                  | `thread/fork` stable (P6), `codex fork [SESSION_ID]` (P5). Never exercised.                                                                                                                                |
-| `transcriptTruth`       | `false`                                          | `thread/read` gives `notLoaded` for a thread not in memory (P7), so state after a restart is not known; rollouts are undocumented (§5.4).                                                                  |
-| `usage`                 | `live` after F5                                  | `thread/tokenUsage/updated` stable (P6). Scope (`turn` or `session`) **unverified**; needs a signed-in turn.                                                                                               |
-| `toolRestriction`       | `sandbox`                                        | `--sandbox read-only` (P2), `sandbox` on `thread/start` (P7). `enabled_tools` exists only per MCP server (doc). No built-in tool allowlist found.                                                          |
-| `toolRestrictionExact`  | `false`                                          | Follows from the row above.                                                                                                                                                                                |
-| `toolCallGate`          | `none`; `per-call` after F6 if F1 S5 passes      | Through `PreToolUse` (doc: can deny). Whether it fires for every call under every policy is **unverified** (§5.2). The protocol has no rule set to make it `rules`.                                        |
-| `instructionInjection`  | `append` after F5                                | `developerInstructions` on `thread/start` (P7), `developer_instructions` config (doc). `baseInstructions` and `model_instructions_file` replace the vendor prompt and are not used. Effect **unverified**. |
-| `mcpRegistration`       | `launch` after F5                                | `mcp_servers.<id>.url` + `bearer_token_env_var` (doc), passed with `-c` on Harnu's server. Per-session scoping depends on D-3 (F1 S6).                                                                     |
-| `headless`              | `true` after F9                                  | `codex exec --json` (P5). Output shape **unverified** (needs a signed-in run).                                                                                                                             |
-| `answersApprovals`      | `true` after F5 if F1 S3 passes                  | §5.3.                                                                                                                                                                                                      |
-| `externalSessions`      | `all` (history) — see D-7                        | `thread/list` on the operator's `CODEX_HOME` lists every materialized thread (P8, doc). Live events only for threads on Harnu's server.                                                                    |
-| `receivesMessages`      | `false`; `true` after F10                        | `turn/start` / `turn/steer` (P6) plus `message_read` through Harnu's MCP. TUI rendering of a turn another client started **unverified** (F1 S9).                                                           |
-| `subagents`             | `none` until checked                             | `parentThreadId` on a thread (P8) and `subagentStart` / `subagentStop` hook events (P7) suggest `children`; not exercised.                                                                                 |
-| `liveness.firstEventMs` | 10 000 provisional; set in F5                    | The first event is `thread/started` on Harnu's own call, answered in milliseconds; `initialize` took 216 ms signed out (P8). Like OpenCode 2 (ADR-0028 §5). Measured in F5, three times p99.               |
-| `launch.models`         | `free-text` with `validateModel`; a list is D-10 | `model/list` is stable (P6) but probably needs sign-in (**unverified**), which a per-version probe cannot assume.                                                                                          |
-| `launch.effort`         | `true`                                           | `reasoningEffort` on the thread (P8 response).                                                                                                                                                             |
-| `launch.postures`       | `ask`, `read-only`, `bypass`; `auto` is D-11     | `ask` = `on-request` + `workspace-write`; `read-only` = sandbox `read-only`; `bypass` = `never` + `danger-full-access` (P2, P7). No `accept-edits` or `plan` equivalent found.                             |
-| `extensions`            | `[]`                                             | The companion mod, bundled skills and mods audit are Claude-only; Codex's status-line extension is experimental and off (P4).                                                                              |
+| Flag                    | Codex declares                                   | Basis                                                                                                                                                                                                        |
+| ----------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mintsSessionId`        | `false`                                          | P7: no id on `thread/start`. Binding is exact through Harnu's own `thread/start` (§5.1).                                                                                                                     |
+| `resume`                | `true` after F5                                  | `thread/resume` stable (P6), `codex resume <id> --remote` (P5). TUI attach to a Harnu-created thread **unverified** (F1 S1).                                                                                 |
+| `fork`                  | gate: `false` until F5 tests it                  | `thread/fork` stable (P6), `codex fork [SESSION_ID]` (P5). Never exercised.                                                                                                                                  |
+| `transcriptTruth`       | `false`                                          | `thread/read` gives `notLoaded` for a thread not in memory (P7), so state after a restart is not known; rollouts are undocumented (§5.4).                                                                    |
+| `usage`                 | `live` after F5                                  | `thread/tokenUsage/updated` stable (P6). Scope (`turn` or `session`) **unverified**; needs a signed-in turn.                                                                                                 |
+| `toolRestriction`       | `sandbox`                                        | `--sandbox read-only` (P2), `sandbox` on `thread/start` (P7). `enabled_tools` exists only per MCP server (doc). No built-in tool allowlist found.                                                            |
+| `toolRestrictionExact`  | `false`                                          | Follows from the row above.                                                                                                                                                                                  |
+| `toolCallGate`          | `none`; `per-call` after F6 if F1 S5 passes      | Through `PreToolUse` (doc: can deny). Whether it fires for every call under every policy is **unverified** (§5.2). The protocol has no rule set to make it `rules`.                                          |
+| `instructionInjection`  | `append` after F5                                | `developerInstructions` on `thread/start` (P7), `developer_instructions` config (doc). `baseInstructions` and `model_instructions_file` replace the vendor prompt and are not used. Effect **unverified**.   |
+| `mcpRegistration`       | `launch` after F5                                | `mcp_servers.<id>.url` + `bearer_token_env_var` (doc), passed with `-c` on Harnu's server. Per-session scoping depends on D-3 (F1 S6).                                                                       |
+| `headless`              | `true` (F9)                                      | `codex exec --json` (P5), read by `headless-output.ts`. No path starts a run.                                                                                                                                |
+| `answersApprovals`      | `true` after F5 if F1 S3 passes                  | §5.3.                                                                                                                                                                                                        |
+| `externalSessions`      | `all` (history) — see D-7                        | `thread/list` on the operator's `CODEX_HOME` lists every materialized thread (P8, doc). Live events only for threads on Harnu's server.                                                                      |
+| `receivesMessages`      | `false`; `true` after F10                        | `turn/start` / `turn/steer` (P6) plus `message_read` through Harnu's MCP. TUI rendering of a turn another client started **unverified** (F1 S9).                                                             |
+| `subagents`             | `none` until checked                             | `parentThreadId` on a thread (P8) and `subagentStart` / `subagentStop` hook events (P7) suggest `children`; not exercised.                                                                                   |
+| `liveness.firstEventMs` | 5 000, measured in F5 (was 10 000)               | The first event is the answer to Harnu's own `thread/start` or `thread/resume`; `initialize` took 216 ms signed out (P8). Measured in F5: three times the slowest of ten launches, rounded up (ADR-0028 §5). |
+| `launch.models`         | `free-text` with `validateModel`; a list is D-10 | `model/list` is stable (P6) but probably needs sign-in (**unverified**), which a per-version probe cannot assume.                                                                                            |
+| `launch.effort`         | `true`                                           | `reasoningEffort` on the thread (P8 response).                                                                                                                                                               |
+| `launch.postures`       | `ask`, `read-only`, `bypass`; `auto` is D-11     | `ask` = `on-request` + `workspace-write`; `read-only` = sandbox `read-only`; `bypass` = `never` + `danger-full-access` (P2, P7). No `accept-edits` or `plan` equivalent found.                               |
+| `extensions`            | `[]`                                             | The companion mod, bundled skills and mods audit are Claude-only; Codex's status-line extension is experimental and off (P4).                                                                                |
+
+**F1 (2026-12-14), what the spike changed in the rows above:** `resume`: the TUI attaches to a Harnu-created thread only after `thread/name/set` (S1, pass with a fix). `usage`: `thread/tokenUsage/updated` arrives once per model response; `last` is that response and `total` is cumulative for the thread (S7). `toolCallGate`: `PreToolUse` fired and denied shell, `apply_patch` and MCP calls under `never` + `danger-full-access` (S5), so `per-call` after F6 holds. `answersApprovals`: S3 passed; a request goes to every subscribed connection and the first answer wins. `receivesMessages`: a `turn/start` from Harnu renders in the attached TUI (S9).
+
+**F2–F4 planning, 2026-12-21:** F4 ships these defaults with every gated capability off, including `toolRestriction: 'none'`, `externalSessions: 'none'`, `launch.effort: false` and `launch.postures: []`, because the manifest claims nothing that is not wired (the D1 rule). F5 turns on what it wires.
 
 ### 6.2 The feature-to-capability table (ADR-0028 §8)
 
@@ -370,8 +380,10 @@ Checks, pass/fail each, with the endpoints and payloads used:
 
 Provider-neutral, tested against a fake server-shaped adapter. A router sink opens an Inbox row from
 `approval.requested` (with `options`), closes it on `approval.resolved` (every `by`), routes the operator's answer
-to `answerApproval`, and maps `already-settled` and `expired`. Shadow mode, the responder ramp and Sentinel see these
-rows the same way they see hook rows. Claude and Copilot keep their hook path untouched.
+to `answerApproval`, and maps `already-settled` and `expired`. F2–F4 planning, 2026-12-21: the sentence saying Shadow mode, the
+responder ramp and Sentinel see these rows is dropped, because none of the three is in the merged code. Event rows
+have no Harnu timeout and offer Allow and Deny only. Detailed plan:
+[`2026-12-21-T545-F2-inbox-adapter-events.md`](2026-12-21-T545-F2-inbox-adapter-events.md). Claude and Copilot keep their hook path untouched.
 
 **Acceptance criteria:**
 
@@ -381,14 +393,18 @@ rows the same way they see hook rows. Claude and Copilot keep their hook path un
 - `session.ended` or `approval.resolved { by: 'cancelled' }` clears every pending row of that session.
 - The Claude and Copilot bridge tests and the golden corpus snapshots pass unchanged.
 
-**Size:** about 1 week. **Depends on:** F1 (S3 decides whether it is needed in full). **Parallel with:** F3, F4.
+**Size:** about 1 week. **Depends on:** F1 (S3 decides whether it is needed in full; F1: S3 passed, so it is). **Parallel with:** F3, F4.
 
 ### F3 — The returned-id launch and a server port on the seam
 
 Provider-neutral, against the same fake. `AdapterContext` gains a server port owned by the spawn runner (start a
 long-lived child, connect to its Unix socket, close), in the form D-3 picks. `agent-launch.ts` calls `noteLaunch`
 before a returned-id launch; the router's default for an unprobed provider comes from its static manifest. `release`
-stops a server only under ADR §6's rules. ADR-0028 §4 is amended in the same PR (the port, the two-phase launch).
+stops a server only under ADR §6's rules. ADR-0028 §4 is amended in the same PR (the port, the two-phase launch). F2–F4 planning, 2026-12-21: the `noteLaunch`
+and static-manifest parts already merged with E1 (Antigravity), so F3 keeps one regression test for them. D-3 stays
+(a) after F1 (82 MB idle per server). The server child runs outside the spawn runner's lanes (`spawnChild`), so the
+port keeps its own count of live servers (`servers()`) in place of lane accounting. Detailed plan:
+[`2026-12-21-T545-F3-server-port.md`](2026-12-21-T545-F3-server-port.md).
 
 **Acceptance criteria:**
 
@@ -397,7 +413,7 @@ stops a server only under ADR §6's rules. ADR-0028 §4 is amended in the same P
 - With no probe landed yet, a provider whose static manifest says `mintsSessionId: false` is buffered, not routed
   bare.
 - No file under `src/main/providers/` imports `child_process` (the existing test), and the server child shows in the
-  spawn runner's lane accounting.
+  server port's count of live servers (F2–F4 planning, 2026-12-21: not lane accounting).
 - `release(ref, 'park')` on one of two sessions sharing a fake server leaves the server running.
 
 **Size:** 1 to 1.5 weeks. **Depends on:** F1 (S6, D-3). **Parallel with:** F2, F4.
@@ -409,7 +425,10 @@ cached per version), the contract directory with the **generated JSON Schema (st
 snapshot**, declared usage (the methods, notifications, server requests, flags and hook events the adapter uses),
 a `provider-drift.yml` job for `@openai/codex@latest`, and the JSON-RPC client (framing, ids, server requests,
 reconnect, delta filter) tested against recorded F1 transcripts. Static manifest defaults per §6.1, all gated
-capabilities off. Registered behind the flag; launches nothing.
+capabilities off. Registered behind the flag; launches nothing. F1: the app-server speaks WebSocket over the Unix
+socket. F2–F4 planning, 2026-12-21: the client uses the `ws` package, and its tests add a hand-written delta fixture,
+because the F1 transcripts hold no delta. Detailed plan:
+[`2026-12-21-T545-F4-codex-contract-client.md`](2026-12-21-T545-F4-codex-contract-client.md).
 
 **Acceptance criteria:**
 
@@ -439,6 +458,32 @@ launches, ADR-0028 §5 rule). Live end-to-end check in an isolated instance, as 
   the TUI clears the Inbox row.
 - The task-state dot moves working → needs-input → idle across one turn, and the footer shows the turn's tokens.
 - Nothing under the operator's `CODEX_HOME` is written by a test, and the live check used a scratch one.
+
+**Requirements added by the checks of F2, F4 and BUG-24** (2026-12-27; the operator approved moving the first two here when
+F2 merged with "Ending or cancelling a session clears its pending rows" not fully met). Nothing but the operator's
+click may ever allow a request.
+
+- **Late request** (closed by F5 pull request 1). A request the old process raises after its row was bound to another
+  session, before or after that process exits, leaves no row that Allow can answer. #706 (BUG-24) had already closed it
+  before the exit for a request that names the old session's native id; after the exit, every way of naming the session
+  still left a row.
+- **Lost cancel** (closed by F5 pull request 1). After a re-key, a cancel (or a new request) reaches the Inbox even
+  while another session of the same client is starting. The router held events that name only a native id, then dropped
+  them after 30 s (`shouldBuffer`, `src/main/adapter-router.ts`). It now routes at once every event of a session Harnu
+  already knew.
+- **Failed resume during an exit** (closed by F5 pull request 1). When a process exits while a resume of the same
+  session is in flight, and that resume then fails, no old Inbox row stays that Allow can answer. Two rare orders left
+  one (R2-2 in the second check of BUG-24). Neither was found reachable through the app.
+- An open approval is dropped when the connection to the Codex server is lost or reconnects.
+- The caller can tell when the client dropped an answer as stale; today it cannot.
+- The launch does not rely on `-c` / `--config` without checking it: Codex 0.180.0's help marks it Deprecated.
+- **Failed launch** (closed by F5 pull request 1). A failed launch's own early request leaves no Inbox row that Allow
+  can answer, also with a shared server.
+- **Two launches of one row in flight** (closed by F5 pull request 1). When one fails after it got its id, the row
+  stays bound to the running session, which keeps its pending rows.
+
+**F5 planning, 2026-12-29:** four pull requests, in order. Harnu's settings go through `thread/start`'s `config`, not
+`-c`. Detailed plan: [`2026-12-29-T545-F5-codex-sessions.md`](2026-12-29-T545-F5-codex-sessions.md).
 
 **Size:** 2 to 3 weeks. **Depends on:** F2, F3, F4.
 
@@ -471,8 +516,8 @@ reaching the renderer, Codex moving from "Detected but unsupported" to the suppo
 **Acceptance criteria:**
 
 - `create_session({ provider: 'codex' })` with the flag off is refused `CLIENT_DISABLED` and starts nothing.
-- A Codex row offers no fork, no "Promote to orchestrator" (until F6) and no subagents, and its dot reads `unknown`
-  after a restart.
+- A Codex row offers no "Promote to orchestrator" (until F6) and no subagents, and its dot reads `unknown`
+  after a restart. (This said "no fork" too. F5 built fork, so the row keeps it.)
 - Settings → Clients' matrix row for Codex matches its manifest, cell for cell (generated, as for Copilot).
 
 **Size:** 3 to 5 days. **Depends on:** F5. **Parallel with:** F6, F9, F10.
@@ -508,6 +553,12 @@ seam is complete; `validateModel` for Codex. Every worker mode is refused for Co
 - `create_worker({ provider: 'codex', mode: 'observe' })` is refused `OBSERVE_NOT_SUPPORTED`, and the store is
   unchanged.
 - The headless parser reads the committed `exec --json` fixture into a `HeadlessResult` with its turns and usage.
+
+**As built, 2026-12-31:** the refusals also cover `create_automation` and `update_automation`, which came after
+this plan, and the guide is `docs/user/automations.md` (`scheduler.md` only points there). Without its git check a
+run needs `--skip-git-repo-check`. `--sandbox read-only` alone is not read-only: an `allow` rule of the operator
+runs its command outside the sandbox, so a run also gets `--ignore-rules` and `--approvals-reviewer user`
+(`evals/t545-codex/headless.mjs`, H4). 0.180.0 prints the same events and fields as the 0.174.0 recording.
 
 **Size:** 2 to 3 days. **Depends on:** F5, and a signed-in fixture capture (D-1). **Parallel with:** F6, F7, F10.
 
@@ -582,6 +633,8 @@ F1 spike ──┬── F2 Inbox from events ──┐
 ## 10. Open decisions
 
 **Resolved.** The operator approved the plan on 2026-12-12 and accepted every recommendation below (D-1 to D-13). The units are written to them. A decision that depends on a spike check (D-3, D-4, D-8) takes its fallback if that check fails.
+
+**F1 (2026-12-14):** every spike check passed (S10 was a measurement), so no fallback was taken: D-3 stays (a) at 82 MB idle per server, D-4 stays (a), and D-8 is tested in F8. **F2–F4 planning, 2026-12-21, the operator's answers:** F2 is event-fed Inbox rows with Allow and Deny only; F3 builds the server port and drops the returned-id work E1 already merged; F4 adds the `ws` package; this plan is edited in the same PR as the three unit plans.
 
 | #    | Decision                                               | Options                                                                                                                                                                                                                                                                   | Recommendation                                                                                                                                                                                                                                                                                       |
 | ---- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

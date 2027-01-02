@@ -32,6 +32,7 @@ import AutomationConditions from './AutomationConditions.vue'
 import { useAutomationsStore } from '../stores/automations'
 import { useSessionsStore } from '../stores/sessions'
 import { useClientsStore } from '../stores/clients'
+import { withoutAutomations } from '../lib/client-choice'
 import { clientRefusalCode, refusalMessageKey, workerClientName } from '../lib/scheduler-client'
 import {
   CARD_COLUMNS,
@@ -549,7 +550,10 @@ function saveErrorText(err: unknown): string {
     workerClientName(provider, clients.infoFor(provider)) ??
     clients.infoFor(undefined)?.displayName ??
     DEFAULT_CLIENT_NAME
-  return t(refusalMessageKey(code), { client })
+  // A client no automation can run on takes no read only one either, so that is no way out.
+  const runsNone = withoutAutomations(clients.enabledClients).some((c) => c.provider === provider)
+  const shown = code === 'ACT_NOT_SUPPORTED' && runsNone ? 'HEADLESS_NOT_SUPPORTED' : code
+  return t(refusalMessageKey(shown), { client })
 }
 
 async function onConfirmDelete(): Promise<void> {

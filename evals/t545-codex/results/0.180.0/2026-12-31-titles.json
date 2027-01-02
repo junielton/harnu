@@ -1,0 +1,155 @@
+{
+  "date": "2026-12-31T14:35:46.257Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "as they are, $skill and [$skill](file) load the skill: this check can see it": {
+      "pass": true,
+      "detail": {
+        "$skill in a sentence": [
+          "user: <skill>\n<name>deploy</name>\n<path>$SPIKE/codex-home/skills/deploy/SKILL.md</path>\n---\nname: deploy\ndescription: deploys\n---\nSKILL-BODY\n\n</skill>"
+        ],
+        "$plugin:skill": [
+          "user: <skill>\n<name>tools:build</name>\n<path>$SPIKE/codex-home/plugins/cache/market/tools/local/skills/build/SKILL.md</path>\n---\nname: build\ndescription: builds\n---\nPLUGIN-SKILL-BODY\n\n</skill>"
+        ],
+        "@plugin": [],
+        "[skill](file)": [],
+        "`command`": [],
+        "plain": [],
+        "[$skill](skill://file)": [
+          "user: <skill>\n<name>deploy</name>\n<path>$SPIKE/codex-home/skills/deploy/SKILL.md</path>\n---\nname: deploy\ndescription: deploys\n---\nSKILL-BODY\n\n</skill>"
+        ],
+        "$skill": [
+          "user: <skill>\n<name>deploy</name>\n<path>$SPIKE/codex-home/skills/deploy/SKILL.md</path>\n---\nname: deploy\ndescription: deploys\n---\nSKILL-BODY\n\n</skill>"
+        ],
+        "skill://file": [],
+        "[@plugin](plugin://)": [
+          "developer: Capabilities from the `tools` plugin:\n- Skills from this plugin are prefixed with `tools:`.\nUse these plugin-associated capabilities to help solve the task."
+        ],
+        "[$server](mcp://)": [],
+        "skill name, no marker": [],
+        "[$skill](file)": [
+          "user: <skill>\n<name>deploy</name>\n<path>$SPIKE/codex-home/skills/deploy/SKILL.md</path>\n---\nname: deploy\ndescription: deploys\n---\nSKILL-BODY\n\n</skill>"
+        ],
+        "!command": [],
+        "/command": [],
+        "[$app](app://)": [],
+        "@file": []
+      }
+    },
+    "a plain title loads nothing": {
+      "pass": true,
+      "detail": []
+    },
+    "nothing ran for a title": {
+      "pass": true
+    },
+    "through Harnu every title and sender arrives, once": {
+      "pass": true,
+      "detail": [
+        "Sent by example-web · 3f2a91bc (peer), titled \"Rebase done\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"deploy\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"deploy\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"run deploy then report\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"deploy (SKILL.md)\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"deploy (skill: SKILL.md)\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"deploy (SKILL.md)\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"skill: SKILL.md\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"tools:build\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"tools\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"tools (plugin: tools market)\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"drive (app: connector_1)\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"harnu (mcp: harnu)\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"secret.txt\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"compact\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"touch bang.txt\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"touch bang.txt (touch bang.txt)\".",
+        "Sent by deploy · 01a2cc87 (peer), titled \"Rebase done\".",
+        "Sent by deploy-SKILL.md · 01a2cc87 (peer), titled \"Rebase done\".",
+        "Sent by deploy · 01a2cc87 (peer), titled \"Rebase done\".",
+        "Sent by tools · 01a2cc87 (peer), titled \"Rebase done\".",
+        "Sent by tools-build · 01a2cc87 (peer), titled \"Rebase done\".",
+        "Sent by skill-deploy · 01a2cc87 (peer), titled \"Rebase done\"."
+      ]
+    },
+    "and none of them loads anything: the conversation holds the notices alone": {
+      "pass": true,
+      "detail": []
+    },
+    "nothing ran for one": {
+      "pass": true
+    },
+    "a marker in a tool’s output, as a body is read, loads nothing": {
+      "pass": true
+    }
+  },
+  "facts": {
+    "raw": {
+      "$skill in a sentence": [
+        "user: <skill>\n<name>deploy</name>\n<path>$SPIKE/codex-home/skills/deploy/SKILL.md</path>\n---\nname: deploy\ndescription: deploys\n---\nSKILL-BODY\n\n</skill>"
+      ],
+      "$plugin:skill": [
+        "user: <skill>\n<name>tools:build</name>\n<path>$SPIKE/codex-home/plugins/cache/market/tools/local/skills/build/SKILL.md</path>\n---\nname: build\ndescription: builds\n---\nPLUGIN-SKILL-BODY\n\n</skill>"
+      ],
+      "@plugin": [],
+      "[skill](file)": [],
+      "`command`": [],
+      "plain": [],
+      "[$skill](skill://file)": [
+        "user: <skill>\n<name>deploy</name>\n<path>$SPIKE/codex-home/skills/deploy/SKILL.md</path>\n---\nname: deploy\ndescription: deploys\n---\nSKILL-BODY\n\n</skill>"
+      ],
+      "$skill": [
+        "user: <skill>\n<name>deploy</name>\n<path>$SPIKE/codex-home/skills/deploy/SKILL.md</path>\n---\nname: deploy\ndescription: deploys\n---\nSKILL-BODY\n\n</skill>"
+      ],
+      "skill://file": [],
+      "[@plugin](plugin://)": [
+        "developer: Capabilities from the `tools` plugin:\n- Skills from this plugin are prefixed with `tools:`.\nUse these plugin-associated capabilities to help solve the task."
+      ],
+      "[$server](mcp://)": [],
+      "skill name, no marker": [],
+      "[$skill](file)": [
+        "user: <skill>\n<name>deploy</name>\n<path>$SPIKE/codex-home/skills/deploy/SKILL.md</path>\n---\nname: deploy\ndescription: deploys\n---\nSKILL-BODY\n\n</skill>"
+      ],
+      "!command": [],
+      "/command": [],
+      "[$app](app://)": [],
+      "@file": []
+    },
+    "sent": {
+      "lines": [
+        "Sent by example-web · 3f2a91bc (peer), titled \"Rebase done\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"deploy\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"deploy\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"run deploy then report\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"deploy (SKILL.md)\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"deploy (skill: SKILL.md)\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"deploy (SKILL.md)\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"skill: SKILL.md\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"tools:build\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"tools\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"tools (plugin: tools market)\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"drive (app: connector_1)\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"harnu (mcp: harnu)\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"secret.txt\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"compact\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"touch bang.txt\".",
+        "Sent by example-web · 3f2a91bc (peer), titled \"touch bang.txt (touch bang.txt)\".",
+        "Sent by deploy · 01a2cc87 (peer), titled \"Rebase done\".",
+        "Sent by deploy-SKILL.md · 01a2cc87 (peer), titled \"Rebase done\".",
+        "Sent by deploy · 01a2cc87 (peer), titled \"Rebase done\".",
+        "Sent by tools · 01a2cc87 (peer), titled \"Rebase done\".",
+        "Sent by tools-build · 01a2cc87 (peer), titled \"Rebase done\".",
+        "Sent by skill-deploy · 01a2cc87 (peer), titled \"Rebase done\"."
+      ],
+      "besides": []
+    },
+    "loads": [
+      "$skill",
+      "$skill in a sentence",
+      "[$skill](file)",
+      "[$skill](skill://file)",
+      "$plugin:skill",
+      "[@plugin](plugin://)"
+    ],
+    "afterTool": []
+  }
+}

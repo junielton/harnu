@@ -44,6 +44,7 @@ import { useNativeOverlay } from '../composables/useNativeOverlay'
 import { useI18n } from 'vue-i18n'
 import { onClickOutside, onKeyStroke, useNow } from '@vueuse/core'
 import {
+  Coins,
   Cpu,
   Gauge,
   GitBranch,
@@ -101,7 +102,7 @@ import {
 import { footerContextClass, footerPctClass, humanizeDuration } from './usage-format'
 import { formatBytes } from './system-monitor-format'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const usage = useUsageStore()
 const sessions = useSessionsStore()
 const status = useClaudeStatusStore()
@@ -303,10 +304,12 @@ const leftItems = computed<LeftItem[]>(() => {
 const ICONS: Partial<Record<FooterChipKey, Component>> = {
   model: Cpu,
   context: Gauge,
+  tokens: Coins,
   branch: GitBranch,
   effort: Zap,
   cost: DollarSign
 }
+const TABULAR: ReadonlySet<FooterChipKey> = new Set(['context', 'tokens', 'cost', 'lines'])
 const MONO: Partial<Record<FooterChipKey, boolean>> = { branch: true }
 
 function chipClass(key: FooterChipKey): string {
@@ -329,6 +332,10 @@ function chipAriaBase(chip: FooterChip): string {
       return t('footer.a11yModel', { model: chip.value })
     case 'context':
       return t('footer.a11yContext', { pct: tele.value?.contextPercent ?? 0 })
+    case 'tokens':
+      return t('footer.a11yTokens', {
+        tokens: (tele.value?.turnTokens ?? 0).toLocaleString(locale.value)
+      })
     case 'branch':
       return t('footer.a11yBranch', { branch: chip.value })
     case 'effort':
@@ -719,14 +726,9 @@ function openFullDashboard(): void {
               :stroke-width="1.6"
               class="shrink-0"
             />
-            <span
-              :class="
-                item.chip.key === 'cost' || item.chip.key === 'context' || item.chip.key === 'lines'
-                  ? 'tabular-nums'
-                  : ''
-              "
-              >{{ item.chip.value }}</span
-            >
+            <span :class="TABULAR.has(item.chip.key) ? 'tabular-nums' : ''">{{
+              item.chip.value
+            }}</span>
           </span>
         </template>
         <!-- BUG-196: why the chips are dimmed or absent (design.md §6 — Last-known state) -->

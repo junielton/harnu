@@ -1,0 +1,660 @@
+{
+  "date": "2027-01-01T22:51:19.213Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "G: the next request begins with all of the one before": {
+      "pass": true,
+      "detail": {
+        "sameTools": true,
+        "itemsKept": 7,
+        "of": 7,
+        "sameKey": true
+      }
+    },
+    "T: ALL_TOOLS lists every Harnu tool": {
+      "pass": true
+    },
+    "T: a deferred tool runs when it is called": {
+      "pass": true,
+      "detail": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d372-f285-7ed3-925a-17455c2e369b\",\"call_id\":\"call_84\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"TOPIC-BEGIN <!-- harnu-features "
+    },
+    "P: and each topic of the guide whole": {
+      "pass": true,
+      "detail": []
+    },
+    "P: a limited profile reads its project": {
+      "pass": true,
+      "detail": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d372-ef8e-75a1-ace1-f576c2ac3306\",\"call_id\":\"call_4\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"hello\\n\"}]}"
+    },
+    "P: and not a file of Harnu outside it": {
+      "pass": true,
+      "detail": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d372-efee-7ab3-ae7b-8ce7a1cb68c7\",\"call_id\":\"call_8\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"cat: $OUTSIDE"
+    },
+    "P: but it reads the same text as an MCP resource": {
+      "pass": true,
+      "detail": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d372-f03a-7e53-8c50-ed9575c4ce7e\",\"call_id\":\"call_13\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"{\\\"server\\\":\\\"harnu\\\",\\\"uri\\\":\\\"harnu://guide/topic\\\",\\\"contents\\\":[{\\\"uri\\\""
+    },
+    "R read-only: each topic of the guide is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "calls": {
+          "chars": 4506,
+          "whole": true,
+          "asked": []
+        },
+        "codex": {
+          "chars": 5604,
+          "whole": true,
+          "asked": []
+        },
+        "sessions": {
+          "chars": 19299,
+          "whole": true,
+          "asked": []
+        },
+        "messages": {
+          "chars": 11646,
+          "whole": true,
+          "asked": []
+        },
+        "missions": {
+          "chars": 18155,
+          "whole": true,
+          "asked": []
+        },
+        "board": {
+          "chars": 6986,
+          "whole": true,
+          "asked": []
+        },
+        "files": {
+          "chars": 5913,
+          "whole": true,
+          "asked": []
+        },
+        "canvas": {
+          "chars": 11668,
+          "whole": true,
+          "asked": []
+        },
+        "walks": {
+          "chars": 11288,
+          "whole": true,
+          "asked": []
+        },
+        "browser": {
+          "chars": 21407,
+          "whole": true,
+          "asked": []
+        },
+        "terminals": {
+          "chars": 11285,
+          "whole": true,
+          "asked": []
+        },
+        "automations": {
+          "chars": 16619,
+          "whole": true,
+          "asked": []
+        },
+        "cleanup": {
+          "chars": 15070,
+          "whole": true,
+          "asked": []
+        },
+        "lessons": {
+          "chars": 2919,
+          "whole": true,
+          "asked": []
+        },
+        "orchestrator": {
+          "chars": 2685,
+          "whole": true,
+          "asked": []
+        }
+      }
+    },
+    "R ask: each topic of the guide is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "calls": {
+          "chars": 4507,
+          "whole": true,
+          "asked": []
+        },
+        "codex": {
+          "chars": 5605,
+          "whole": true,
+          "asked": []
+        },
+        "sessions": {
+          "chars": 19299,
+          "whole": true,
+          "asked": []
+        },
+        "messages": {
+          "chars": 11646,
+          "whole": true,
+          "asked": []
+        },
+        "missions": {
+          "chars": 18155,
+          "whole": true,
+          "asked": []
+        },
+        "board": {
+          "chars": 6986,
+          "whole": true,
+          "asked": []
+        },
+        "files": {
+          "chars": 5913,
+          "whole": true,
+          "asked": []
+        },
+        "canvas": {
+          "chars": 11669,
+          "whole": true,
+          "asked": []
+        },
+        "walks": {
+          "chars": 11289,
+          "whole": true,
+          "asked": []
+        },
+        "browser": {
+          "chars": 21408,
+          "whole": true,
+          "asked": []
+        },
+        "terminals": {
+          "chars": 11286,
+          "whole": true,
+          "asked": []
+        },
+        "automations": {
+          "chars": 16619,
+          "whole": true,
+          "asked": []
+        },
+        "cleanup": {
+          "chars": 15070,
+          "whole": true,
+          "asked": []
+        },
+        "lessons": {
+          "chars": 2919,
+          "whole": true,
+          "asked": []
+        },
+        "orchestrator": {
+          "chars": 2685,
+          "whole": true,
+          "asked": []
+        }
+      }
+    },
+    "R read-only: file is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20501,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "R read-only: resource is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20892,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "R read-only: tool is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20824,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "R ask: file is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20501,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "R ask: resource is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20892,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "R ask: tool is read whole, with no question": {
+      "pass": true,
+      "detail": {
+        "asked": [],
+        "chars": 20824,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "G: afterCompaction, the guide is there once": {
+      "pass": true,
+      "detail": {
+        "total": 226148,
+        "guideTimes": 1,
+        "items": 12
+      }
+    },
+    "G: resumed, the guide is there once": {
+      "pass": true,
+      "detail": {
+        "total": 226390,
+        "guideTimes": 1,
+        "items": 14
+      }
+    },
+    "G: forked, the guide is there once": {
+      "pass": true,
+      "detail": {
+        "total": 226726,
+        "guideTimes": 1,
+        "items": 16
+      }
+    }
+  },
+  "facts": {
+    "slug": "gpt-6.1-sol",
+    "codeMode": true,
+    "search": {
+      "get fleet sessions across folders": {
+        "chars": 312,
+        "found": false,
+        "names": [],
+        "says": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d372-effc-79a0-b6e5-95f5007bfb0c\",\"call_id\":\"call_9\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nTypeError: tools.tool_search is not a function\\n at exec_main.mjs"
+      },
+      "memory read project memory": {
+        "chars": 313,
+        "found": false,
+        "names": [],
+        "says": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d372-f04f-7251-88c3-c35e3e76be19\",\"call_id\":\"call_18\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nTypeError: tools.tool_search is not a function\\n at exec_main.mj"
+      },
+      "create a worktree": {
+        "chars": 313,
+        "found": false,
+        "names": [],
+        "says": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d372-f0ba-7f23-84fc-8e0444594bdc\",\"call_id\":\"call_29\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nTypeError: tools.tool_search is not a function\\n at exec_main.mj"
+      },
+      "browser screenshot": {
+        "chars": 313,
+        "found": false,
+        "names": [],
+        "says": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d372-f0ef-7373-9c58-e615be46d5b8\",\"call_id\":\"call_39\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nTypeError: tools.tool_search is not a function\\n at exec_main.mj"
+      },
+      "mission log note": {
+        "chars": 313,
+        "found": false,
+        "names": [],
+        "says": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d372-f134-7fe2-a95d-eccf7e0ee096\",\"call_id\":\"call_46\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nTypeError: tools.tool_search is not a function\\n at exec_main.mj"
+      },
+      "open a markdown file in the viewer": {
+        "chars": 313,
+        "found": false,
+        "names": [],
+        "says": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d372-f190-7673-b70e-6b0718cc757b\",\"call_id\":\"call_58\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script failed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"Script error:\\nTypeError: tools.tool_search is not a function\\n at exec_main.mj"
+      }
+    },
+    "guide": {
+      "first": {
+        "total": 224545,
+        "guideTimes": 1,
+        "items": 6
+      },
+      "second": {
+        "total": 224777,
+        "guideTimes": 1,
+        "items": 8
+      },
+      "prefix": {
+        "sameTools": true,
+        "itemsKept": 7,
+        "of": 7,
+        "sameKey": true
+      },
+      "subagentAlone": {
+        "total": 223613,
+        "guideTimes": 1,
+        "items": 6
+      },
+      "subagentAll": {
+        "total": 230537,
+        "guideTimes": 1,
+        "items": 21
+      },
+      "afterCompaction": {
+        "total": 226148,
+        "guideTimes": 1,
+        "items": 12
+      },
+      "resumed": {
+        "total": 226390,
+        "guideTimes": 1,
+        "items": 14
+      },
+      "forked": {
+        "total": 226726,
+        "guideTimes": 1,
+        "items": 16
+      },
+      "resumedWithOther": {
+        "total": 226623,
+        "guideTimes": 1,
+        "items": 16,
+        "other": false
+      },
+      "afterNew": {
+        "total": 46088,
+        "guideTimes": 0,
+        "items": 4,
+        "harnu": false
+      }
+    },
+    "allTools": {
+      "names": 2636,
+      "one": 5542,
+      "oneSays": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d372-f1ff-7953-a72a-2a879a74a375\",\"call_id\":\"call_70\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"[{\\\"name\\\":\\\"mcp__harnu__get_fleet\\\",\\\"description\\\":\\\"Snapshot Harnu sessio",
+      "all": 40788
+    },
+    "called": {
+      "answer": 20823,
+      "next": 301737
+    },
+    "limited": {
+      "own": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d372-ef8e-75a1-ace1-f576c2ac3306\",\"call_id\":\"call_4\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"hello\\n\"}]}",
+      "outside": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d372-efee-7ab3-ae7b-8ce7a1cb68c7\",\"call_id\":\"call_8\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"cat: $OUTSIDE/topic.md: Operation not permitted\\n\"}]}",
+      "resource": 20891
+    },
+    "topics read-only": {
+      "calls": {
+        "chars": 4506,
+        "whole": true,
+        "asked": []
+      },
+      "codex": {
+        "chars": 5604,
+        "whole": true,
+        "asked": []
+      },
+      "sessions": {
+        "chars": 19299,
+        "whole": true,
+        "asked": []
+      },
+      "messages": {
+        "chars": 11646,
+        "whole": true,
+        "asked": []
+      },
+      "missions": {
+        "chars": 18155,
+        "whole": true,
+        "asked": []
+      },
+      "board": {
+        "chars": 6986,
+        "whole": true,
+        "asked": []
+      },
+      "files": {
+        "chars": 5913,
+        "whole": true,
+        "asked": []
+      },
+      "canvas": {
+        "chars": 11668,
+        "whole": true,
+        "asked": []
+      },
+      "walks": {
+        "chars": 11288,
+        "whole": true,
+        "asked": []
+      },
+      "browser": {
+        "chars": 21407,
+        "whole": true,
+        "asked": []
+      },
+      "terminals": {
+        "chars": 11285,
+        "whole": true,
+        "asked": []
+      },
+      "automations": {
+        "chars": 16619,
+        "whole": true,
+        "asked": []
+      },
+      "cleanup": {
+        "chars": 15070,
+        "whole": true,
+        "asked": []
+      },
+      "lessons": {
+        "chars": 2919,
+        "whole": true,
+        "asked": []
+      },
+      "orchestrator": {
+        "chars": 2685,
+        "whole": true,
+        "asked": []
+      }
+    },
+    "read read-only": {
+      "file": {
+        "asked": [],
+        "chars": 20501,
+        "begins": true,
+        "ends": true
+      },
+      "resource": {
+        "asked": [],
+        "chars": 20892,
+        "begins": true,
+        "ends": true
+      },
+      "tool": {
+        "asked": [],
+        "chars": 20824,
+        "begins": true,
+        "ends": true
+      },
+      "longTool": {
+        "asked": [],
+        "chars": 40765,
+        "begins": true,
+        "ends": true
+      },
+      "longFile": {
+        "asked": [],
+        "chars": 40682,
+        "begins": true,
+        "ends": true
+      },
+      "plainTool": {
+        "asked": ["mcpServer/elicitation/request"],
+        "chars": 40682,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "topics ask": {
+      "calls": {
+        "chars": 4507,
+        "whole": true,
+        "asked": []
+      },
+      "codex": {
+        "chars": 5605,
+        "whole": true,
+        "asked": []
+      },
+      "sessions": {
+        "chars": 19299,
+        "whole": true,
+        "asked": []
+      },
+      "messages": {
+        "chars": 11646,
+        "whole": true,
+        "asked": []
+      },
+      "missions": {
+        "chars": 18155,
+        "whole": true,
+        "asked": []
+      },
+      "board": {
+        "chars": 6986,
+        "whole": true,
+        "asked": []
+      },
+      "files": {
+        "chars": 5913,
+        "whole": true,
+        "asked": []
+      },
+      "canvas": {
+        "chars": 11669,
+        "whole": true,
+        "asked": []
+      },
+      "walks": {
+        "chars": 11289,
+        "whole": true,
+        "asked": []
+      },
+      "browser": {
+        "chars": 21408,
+        "whole": true,
+        "asked": []
+      },
+      "terminals": {
+        "chars": 11286,
+        "whole": true,
+        "asked": []
+      },
+      "automations": {
+        "chars": 16619,
+        "whole": true,
+        "asked": []
+      },
+      "cleanup": {
+        "chars": 15070,
+        "whole": true,
+        "asked": []
+      },
+      "lessons": {
+        "chars": 2919,
+        "whole": true,
+        "asked": []
+      },
+      "orchestrator": {
+        "chars": 2685,
+        "whole": true,
+        "asked": []
+      }
+    },
+    "read ask": {
+      "file": {
+        "asked": [],
+        "chars": 20501,
+        "begins": true,
+        "ends": true
+      },
+      "resource": {
+        "asked": [],
+        "chars": 20892,
+        "begins": true,
+        "ends": true
+      },
+      "tool": {
+        "asked": [],
+        "chars": 20824,
+        "begins": true,
+        "ends": true
+      },
+      "longTool": {
+        "asked": [],
+        "chars": 40765,
+        "begins": true,
+        "ends": true
+      },
+      "longFile": {
+        "asked": [],
+        "chars": 40682,
+        "begins": true,
+        "ends": true
+      },
+      "plainTool": {
+        "asked": ["mcpServer/elicitation/request"],
+        "chars": 40682,
+        "begins": true,
+        "ends": true
+      }
+    },
+    "withoutSearch": {
+      "ran": true,
+      "says": "{\"type\":\"custom_tool_call_output\",\"id\":\"ctco_01a2d372-ffb0-7333-96c4-3d22f00737bf\",\"call_id\":\"call_150\",\"output\":[{\"type\":\"input_text\",\"text\":\"Script completed\\nWall time 0.0 seconds\\nOutput:\\n\"},{\"type\":\"input_text\",\"text\":\"{\\\"content\\\":[{\\\"type\\\":\\\"text\\\",\\\"text\\\":\\\"TOPIC-BEGIN <!-- harnu-features"
+    },
+    "skill read-only": {
+      "inThread": "- harnu-guide: (file: r1/harnu-guide/SKILL.md)",
+      "inLaterThread": "- harnu-guide: (file: r1/harnu-guide/SKILL.md)"
+    },
+    "skill ask": {
+      "inThread": "- harnu-guide: (file: r1/harnu-guide/SKILL.md)",
+      "inLaterThread": "- harnu-guide: (file: r1/harnu-guide/SKILL.md)"
+    },
+    "limits": {
+      "enabled_tools": {
+        "total": 52720,
+        "direct": {
+          "functions": 14213,
+          "clock": 527,
+          "collaboration": 4658
+        },
+        "mentions": 1
+      },
+      "omit_deferred": {
+        "total": 218280,
+        "direct": {
+          "functions": 179980,
+          "clock": 527,
+          "collaboration": 4658
+        },
+        "mentions": 184
+      },
+      "omit_code": {
+        "total": 225195,
+        "direct": {
+          "functions": 14213,
+          "clock": 527,
+          "collaboration": 4658,
+          "mcp__harnu": 172685
+        },
+        "mentions": 2
+      }
+    }
+  }
+}

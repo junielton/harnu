@@ -68,10 +68,15 @@ describe('one headless entry point', () => {
     // T545 E3: Antigravity's interactive launch argv, like Copilot's.
     'src/main/providers/antigravity/launch-args.ts',
     'src/main/providers/copilot/headless-args.ts',
+    // T545 F9: Codex's headless argv and the declared usage it is checked against, like Copilot's.
+    'src/main/providers/codex/headless-args.ts',
+    'src/main/providers/codex/contract/contract.ts',
     // T545 D5: Copilot's launch catalog reserves its own --output-format so extra arguments drop it.
     'src/main/providers/copilot/launch-catalog.ts',
     // T545 E7: Antigravity's, for the same reason.
-    'src/main/providers/antigravity/launch-catalog.ts'
+    'src/main/providers/antigravity/launch-catalog.ts',
+    // T545 F8: Codex's reserves `--model`: the model goes with the thread, not on the command line.
+    'src/main/providers/codex/launch-catalog.ts'
   ])
 
   it('no other main-process file spells the headless model/effort/output flags', () => {

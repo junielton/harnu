@@ -1,0 +1,11 @@
+{"atMs":1798787668458,"thread":"main","durationMs":260,"owner":"unattributed","ownerKind":"unattributed"}
+{"atMs":1798787668613,"thread":"main","durationMs":74,"owner":"slugActivityMs index.js:23198","ownerKind":"sampled","frames":["slugActivityMs index.js:23198","orderSlugs index.js:23223","scanFoldersStreamed index.js:23246"]}
+{"atMs":1798787668864,"thread":"main","durationMs":50,"owner":"unattributed","ownerKind":"unattributed"}
+{"atMs":1798787669581,"thread":"main","durationMs":365,"owner":"unattributed","ownerKind":"unattributed"}
+{"atMs":1798787668778,"thread":"renderer","durationMs":67,"owner":"unattributed","ownerKind":"unattributed"}
+{"atMs":1798787668893,"thread":"renderer","durationMs":75,"owner":"unattributed","ownerKind":"unattributed"}
+{"atMs":1798787669021,"thread":"renderer","durationMs":116,"owner":"unattributed","ownerKind":"unattributed"}
+{"atMs":1798787669479,"thread":"renderer","durationMs":446,"owner":"unattributed","ownerKind":"unattributed"}
+{"atMs":1798787669726,"thread":"renderer","durationMs":235,"owner":"unattributed","ownerKind":"unattributed"}
+{"atMs":1798787672807,"thread":"main","durationMs":63,"owner":"get index.js:75","ownerKind":"sampled","frames":["get index.js:75","walkSync index.js:2141","mainCheckoutRoot index.js:2111","walksDir index.js:88339","replayWalkTurns index.js:120196"]}
+{"atMs":1798787909782,"thread":"renderer","durationMs":50,"owner":"unattributed","ownerKind":"unattributed"}

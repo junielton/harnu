@@ -1,0 +1,22 @@
+04:19:54 load  1.40 2.47 3.31  codex 2 | Electron:60362:228.6 Electron:60376:123.8 OrbStack:70745:268.8
+04:20:09 load  1.51 2.45 3.28  codex 2 |
+04:20:24 load  1.78 2.46 3.27  codex 12 | Electron:60376:75.7
+04:20:39 load  1.68 2.40 3.24  codex 12 |
+04:20:54 load  1.59 2.35 3.20  codex 12 | opendirectoryd:367:62.2 Electron:60362:96.2 OrbStack:70745:56.8
+04:21:09 load  2.41 2.50 3.24  codex 12 | opendirectoryd:367:60.1
+04:21:24 load  2.45 2.50 3.23  codex 12 | opendirectoryd:367:61.3
+04:21:39 load  2.60 2.53 3.23  codex 12 | opendirectoryd:367:64.6 Electron:60376:90.8
+04:21:54 load  2.68 2.55 3.22  codex 12 | opendirectoryd:367:81.7 Electron:60376:103.0
+04:22:09 load  4.74 3.02 3.38  codex 12 | opendirectoryd:367:65.8 Electron:60376:108.7
+04:22:24 load  5.35 3.24 3.45  codex 12 | Electron:60376:107.0
+04:22:39 load  5.24 3.32 3.47  codex 12 | Electron:60376:100.9
+04:22:54 load  5.15 3.39 3.49  codex 12 | Electron:60376:89.9
+04:23:09 load  4.97 3.43 3.51  codex 12 | Electron:60376:56.5
+04:23:24 load  5.01 3.52 3.54  codex 12 |
+04:23:40 load  4.49 3.48 3.52  codex 12 |
+04:23:55 load  4.31 3.50 3.53  codex 12 | Electron:60376:51.6
+04:24:10 load  3.98 3.47 3.52  codex 12 | Electron:60376:68.3
+04:24:25 load  3.53 3.40 3.49  codex 12 | Electron:60376:92.4
+04:24:40 load  4.16 3.54 3.54  codex 12 | Electron:60376:108.4
+04:24:55 load  4.24 3.58 3.55  codex 12 | Electron:60376:105.4
+04:25:10 load  4.39 3.65 3.58  codex 12 |

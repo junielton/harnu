@@ -1,7 +1,11 @@
 import type { ProviderId } from '../../../shared/agent-adapter'
 import type { ClientLaunchConfig } from '../../../shared/client-settings'
-import { DEFAULT_SESSION_PROVIDER } from '../../../shared/session-id'
-import { withApprovalsInClient, type CapabilityGates } from '../../../shared/capability-gates'
+import { DEFAULT_SESSION_PROVIDER, parseSessionId } from '../../../shared/session-id'
+import {
+  withApprovalsInClient,
+  withToolCallGate,
+  type CapabilityGates
+} from '../../../shared/capability-gates'
 import { useClientsStore } from './clients'
 import { isPickableClient } from '../lib/client-choice'
 import { defineStore } from 'pinia'
@@ -96,6 +100,7 @@ import { sortFolders, sortTopLevelByLabel, type FolderSortMode } from '../compon
 import { isSidebarDensity, type SidebarDensity } from '../components/sidebar-density'
 import { buildSessionRows, teamHex } from '../components/teammate-grouping'
 import { dotFor, signalOf, type SessionSignal } from '../components/session-dot'
+import type { SessionWarning } from '../lib/session-limits'
 import { isForkSyntheticLike, sessionTitle } from '../lib/session-label'
 import { injectionLedger } from './injection-ledger'
 import { createNavHistory } from '../lib/nav-history'
@@ -359,6 +364,16 @@ export interface Session {
   /** BUG-13: a launch being prepared, or the last one, which failed (`beginLaunch`). */
   launch?: 'pending' | 'failed'
   /**
+   * T545 F5: the id this new row's client gave its session (`identity.bound`). Kept on the row, since
+   * the binding is spent when the process ends and the row may be opened again after that. On a listed
+   * row: the conversation its terminal went on with, until that one is listed as a row of its own.
+   */
+  boundNativeId?: string
+  /** T545 F5: that id came from the client, so it names a session that exists. */
+  idFromClient?: boolean
+  /** T545 F5: a terminal started for this new row, so its first prompt may have run. */
+  launched?: boolean
+  /**
    * For synthetic sessions created via `createForkedSession`: the
    * `sessionId` of the source session this fork branches from. Read by
    * `TerminalPane` to spawn with kind `'claude-fork'` and forward the
@@ -598,6 +613,9 @@ const idleTimers = new Map<string, ReturnType<typeof setTimeout>>()
  * dot's hold time in the sidebar — set to 5 s to match T-1.6's spec.
  */
 const ACTIVE_TO_IDLE_MS = 5000
+
+/** T545 F7: how long a card waits for its client's launch, under main's 45 s for `session.dispatchCard`. */
+const CARD_LAUNCH_WAIT_MS = 35_000
 
 /**
  * How long an MCP agent-created synthetic's correlation-bound migrate stays
@@ -1257,36 +1275,81 @@ export const useSessionsStore = defineStore('sessions', () => {
   } = useApprovalQueue({
     folderAliasOf,
     findSessionById,
+    rowOfRequest,
     allSessions: () => allSessions.value
   })
+
+  /**
+   * T545 F5: the row of a session its client names by address (`codex:<id>`). Until the client lists the
+   * session, its row still has the id Harnu started it under, and knows the client's.
+   *
+   * The one place an address becomes a row (review of #759). Main stores and sends the address (a walk's
+   * owner, a Your move card, a notice, a mission's leader), and a row's id can change while the address does
+   * not: so what came from main is kept as it came, and turned into a row where it is used. An id that is a
+   * row's already, or that names no row here, comes back as it is.
+   */
+  function rowIdOf(address: string): string {
+    // Callers also ask for "no session" (null, or a pane that has none).
+    if (!address || sessionIndex.value.has(address) || !parseSessionId(address)?.qualified) {
+      return address
+    }
+    const at = (s: Session, nativeId = s.sessionId): boolean =>
+      s.provider !== undefined && `${s.provider}:${nativeId}` === address
+    const named = allSessions.value.filter(
+      (s) => s.boundNativeId !== undefined && at(s, s.boundNativeId)
+    )
+    const row =
+      allSessions.value.find((s) => s.synthetic !== true && at(s)) ??
+      // Two of them can have had it: the one that runs it holds its binding still.
+      named.find((s) => claimOfKey(s.sessionId)?.sid === s.boundNativeId) ??
+      named[0]
+    return row?.sessionId ?? address
+  }
+
+  /** The other way: what main knows a row by. A Claude row is known by its own id. */
+  function addressOf(rowId: string): string {
+    const row = sessionIndex.value.get(rowId)?.session
+    if (!row?.provider || row.provider === DEFAULT_SESSION_PROVIDER) return rowId
+    const nativeId = row.boundNativeId ?? (row.synthetic === true ? undefined : row.sessionId)
+    return nativeId === undefined ? rowId : `${row.provider}:${nativeId}`
+  }
+
+  /** The row a request belongs to now. One whose session has no row here keeps the row it came with. */
+  function rowOfRequest(wire: PendingApprovalWire): string {
+    const row = rowIdOf(wire.address ?? wire.sessionId)
+    return findSessionById(row) ? row : wire.sessionId
+  }
 
   // Every way a held request comes or goes also marks the session's urgency episode, so the Fleet
   // arrival can tell a new request from the one it already announced (tabs shell S-4).
   function addPendingApproval(wire: PendingApprovalWire): void {
     if (pendingApprovals.value.has(wire.requestId)) return queueAddApproval(wire)
-    const before = isFleetUrgent(wire.sessionId)
+    const row = rowOfRequest(wire)
+    const before = isFleetUrgent(row)
     queueAddApproval(wire)
-    markUrgencyEntered(wire.sessionId, wire.createdAtMs, before)
+    markUrgencyEntered(row, wire.createdAtMs, before)
   }
   /**
    * A request that just arrived (never one re-read after a reload). The hook that holds a call reports
    * no `needs-input`, so nothing else would tell the operator before the short window closes: it is the
-   * same edge, under the same preferences (review of #528).
+   * same edge, under the same preferences (review of #528). A request with no window is a client's own,
+   * and its client reports `needs-input` itself (T545 F5).
    */
   function announceApproval(wire: PendingApprovalWire): void {
     const known = pendingApprovals.value.has(wire.requestId)
     addPendingApproval(wire)
-    const s = findSessionById(wire.sessionId)
-    if (!known && s && s.taskState !== 'needs-input') maybeNotify(s, 'working', 'needs-input')
+    if (known || wire.deadlineMs === null) return
+    const s = findSessionById(rowOfRequest(wire))
+    if (s && s.taskState !== 'needs-input') maybeNotify(s, 'working', 'needs-input')
   }
   function removePendingApproval(requestId: string): void {
     const held = pendingApprovals.value.get(requestId)
     queueRemoveApproval(requestId)
-    if (held) markUrgencyAnswered(held.sessionId)
+    if (held) markUrgencyAnswered(rowOfRequest(held))
   }
   function resolveApproval(requestId: string, decision: 'allow' | 'deny'): Promise<void> {
     const held = pendingApprovals.value.get(requestId)
-    if (held) markUrgencyAnswered(held.sessionId)
+    if (held) markUrgencyAnswered(rowOfRequest(held))
     return queueResolveApproval(requestId, decision)
   }
 
@@ -1517,8 +1580,11 @@ export const useSessionsStore = defineStore('sessions', () => {
    * session) and mutated locally by `toggleOrchestrator` alongside the
    * `arm`/`disarm` IPC call. Drives the SessionMenu toggle state, the
    * Sidebar badge, and the footer's orchestrator badge.
+   *
+   * T545 F6: another client's session is here by its address, as main sent it; {@link armedRows} has rows.
    */
   const orchestratorSessionIds = ref<Set<string>>(new Set())
+  const armedRows = computed(() => new Set([...orchestratorSessionIds.value].map(rowIdOf)))
 
   /**
    * Set of normalized absolute paths with "new sessions start as Orchestrator"
@@ -1564,6 +1630,23 @@ export const useSessionsStore = defineStore('sessions', () => {
     return () => {
       closeHandlers.delete(fn)
     }
+  }
+
+  /** Told the rows that left the model without being closed: with their folder, or at a reload (T545 F5). */
+  const rowsGoneHandlers = new Set<(sessionIds: string[]) => void>()
+
+  function registerRowsGoneHandler(fn: (sessionIds: string[]) => void): () => void {
+    rowsGoneHandlers.add(fn)
+    return () => {
+      rowsGoneHandlers.delete(fn)
+    }
+  }
+
+  /** Drop a folder and its rows from the live model. */
+  function dropFolder(idx: number): void {
+    const [folder] = folders.value.splice(idx, 1)
+    const ids = folder?.sessions.map((s) => s.sessionId) ?? []
+    for (const fn of rowsGoneHandlers) fn(ids)
   }
 
   /**
@@ -1697,8 +1780,27 @@ export const useSessionsStore = defineStore('sessions', () => {
   // until its `immediate` drain watcher runs.
   const agentBootQueue = ref<string[]>([])
 
-  /** Enqueue a synthetic id for a guaranteed background boot (dedup, FIFO). */
-  function enqueueAgentBoot(syntheticId: string): void {
+  /**
+   * T545 stp-11: main's tickets for the starts it asked for, by row. They belong to the queued start and
+   * never to the row: whoever starts the row any other way has none. `shown`: the row was put on screen
+   * as it was made, so the start that comes from there is still the one main asked for.
+   */
+  const agentStarts = new Map<string, { ticket: string; shown: boolean }>()
+
+  /** The ticket of this start, once. A click on the row takes it away: the start is the operator's then. */
+  function takeAgentStart(syntheticId: string, by: 'queue' | 'screen'): string | undefined {
+    const start = agentStarts.get(syntheticId)
+    agentStarts.delete(syntheticId)
+    return start && (by === 'queue' || start.shown) ? start.ticket : undefined
+  }
+
+  /**
+   * Enqueue a synthetic id for a guaranteed background boot (dedup, FIFO). `agentStart`: main's ticket,
+   * when it asked for this start. A retry has none.
+   */
+  function enqueueAgentBoot(syntheticId: string, agentStart?: string): void {
+    if (agentStart) agentStarts.set(syntheticId, { ticket: agentStart, shown: false })
+    else agentStarts.delete(syntheticId)
     if (agentBootQueue.value.includes(syntheticId)) return
     agentBootQueue.value = [...agentBootQueue.value, syntheticId]
   }
@@ -1717,6 +1819,7 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /** Drop a synthetic id from the pending boot queue (e.g. it was dismissed). */
   function dequeueAgentBoot(syntheticId: string): void {
+    agentStarts.delete(syntheticId)
     if (!agentBootQueue.value.includes(syntheticId)) return
     agentBootQueue.value = agentBootQueue.value.filter((id) => id !== syntheticId)
   }
@@ -1988,8 +2091,9 @@ export const useSessionsStore = defineStore('sessions', () => {
    * Notify every pane that a session's id changed (synthetic → real). The PTY
    * does NOT restart — each pane just re-keys its `liveTerminals` map. A handler
    * throwing must never break the model, hence the per-handler try/catch.
+   * `rowStays`: the row `fromId` is still a session of its own, so its colour tag stays with it.
    */
-  function fireMigrate(fromId: string, toId: string, via: MigrateVia): void {
+  function fireMigrate(fromId: string, toId: string, via: MigrateVia, rowStays = false): void {
     if (fromId === toId) return
     // T545 C4: the row's `identity.bound` is spent once it moved, whichever binder moved it.
     forgetIdentity(fromId)
@@ -2006,7 +2110,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     // trail left behind under the stale synthetic id would be unreachable to
     // anyone querying by the real uuid.
     injectionLedger.rekey(fromId, toId)
-    useColourTagsStore().migrateSession(fromId, toId)
+    if (!rowStays) useColourTagsStore().migrateSession(fromId, toId)
     for (const fn of migrateHandlers) {
       try {
         fn(fromId, toId)
@@ -2098,9 +2202,21 @@ export const useSessionsStore = defineStore('sessions', () => {
     reloadSession(sessionId)
   }
 
-  /** Whether this session is currently promoted to Orchestrator (T98). */
+  /**
+   * Whether this session is currently promoted to Orchestrator (T98). Never while the guard cannot hold
+   * it (T545 F6): a badge on a session whose writes go through would be wrong.
+   */
   function isSessionOrchestratorOn(sessionId: string): boolean {
-    return orchestratorSessionIds.value.has(sessionId)
+    if (!armedRows.value.has(sessionId)) return false
+    const row = findSessionById(sessionId)
+    return !row || gatesOf(row).orchestratorGuard.on
+  }
+
+  /** T545 F6: the session's menu opens. Ask a client whose gate is one session's own; it signals back. */
+  function refreshOrchestratorGate(sessionId: string): void {
+    const row = findSessionById(sessionId)
+    if (!row || useClientsStore().gatesForSession(row).orchestratorGuard.on) return
+    void window.api.orchestratorRefreshGate(sessionId).catch(() => {})
   }
 
   /**
@@ -2124,7 +2240,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       await window.api.orchestratorDisarm(sessionId)
     }
 
-    const next = new Set(orchestratorSessionIds.value)
+    const next = new Set(armedRows.value)
     if (enabled) next.add(sessionId)
     else next.delete(sessionId)
     orchestratorSessionIds.value = next
@@ -2171,7 +2287,25 @@ export const useSessionsStore = defineStore('sessions', () => {
    * place, like `registryStates`, so one session's flip wakes only what reads it.
    */
   const signalFlags = ref<
-    Map<string, { noSignal: boolean; unknown: boolean; noDoc: boolean; approvalsInClient: boolean }>
+    Map<
+      string,
+      {
+        noSignal: boolean
+        unknown: boolean
+        noDoc: boolean
+        approvalsInClient: boolean
+        toolGate: boolean
+        modelAnswers: boolean
+        autoMode: boolean
+        autoModeFailed: boolean
+        noReviewer: boolean
+        modelMayHaveAnswered: boolean
+        requestsUnseen: boolean
+        readOnly: boolean
+        canWrite: boolean
+        mayHaveWritten: boolean
+      }
+    >
   >(new Map())
 
   function applySessionSignal(w: {
@@ -2181,14 +2315,34 @@ export const useSessionsStore = defineStore('sessions', () => {
     unknown?: unknown
     noDoc?: unknown
     approvalsInClient?: unknown
+    toolGate?: unknown
+    modelAnswers?: unknown
+    autoMode?: unknown
+    autoModeFailed?: unknown
+    noReviewer?: unknown
+    modelMayHaveAnswered?: unknown
+    requestsUnseen?: unknown
+    readOnly?: unknown
+    canWrite?: unknown
+    mayHaveWritten?: unknown
   }): void {
     const flags = {
       noSignal: w.noSignal === true,
       unknown: w.unknown === true,
       noDoc: w.noDoc === true,
-      approvalsInClient: w.approvalsInClient === true
+      approvalsInClient: w.approvalsInClient === true,
+      toolGate: w.toolGate === true,
+      modelAnswers: w.modelAnswers === true,
+      autoMode: w.autoMode === true,
+      autoModeFailed: w.autoModeFailed === true,
+      noReviewer: w.noReviewer === true,
+      modelMayHaveAnswered: w.modelMayHaveAnswered === true,
+      requestsUnseen: w.requestsUnseen === true,
+      readOnly: w.readOnly === true,
+      canWrite: w.canWrite === true,
+      mayHaveWritten: w.mayHaveWritten === true
     }
-    const set = flags.noSignal || flags.unknown || flags.noDoc || flags.approvalsInClient
+    const set = Object.values(flags).some(Boolean)
     for (const id of [w.harnuSessionId, w.nativeId]) {
       if (typeof id !== 'string' || id.length === 0) continue
       if (set) signalFlags.value.set(id, flags)
@@ -2199,18 +2353,46 @@ export const useSessionsStore = defineStore('sessions', () => {
   /**
    * The gates of a row's client (T545 D2): what its dot, menu and footer may show. The clients store
    * decides; a row with no provider is the default client's. A session started with no way for
-   * Harnu to answer it keeps its approvals in the client, whatever the client claims now (T545 E10).
+   * Harnu to answer it keeps its approvals in the client, whatever the client claims now (T545 E10),
+   * and one whose client asks Harnu before each tool call can be an orchestrator (T545 F6).
    */
   function gatesOf(s: Pick<Session, 'provider'> & { sessionId?: string }): CapabilityGates {
     const gates = useClientsStore().gatesForSession(s)
-    return signalFlags.value.get(s.sessionId ?? '')?.approvalsInClient
-      ? withApprovalsInClient(gates)
-      : gates
+    const flags = signalFlags.value.get(s.sessionId ?? '')
+    if (flags?.approvalsInClient) return withApprovalsInClient(gates)
+    return flags?.toolGate ? withToolCallGate(gates) : gates
   }
 
   /** T545 E8: whether a session started without Harnu's environment doc. */
   function missedEnvironmentDoc(sessionId: string): boolean {
     return signalFlags.value.get(sessionId)?.noDoc === true
+  }
+
+  /** T545 stp-10: what a session does with less control than Harnu gave it (design.md "Session warning"). */
+  function sessionWarnings(sessionId: string): SessionWarning[] {
+    const flags = signalFlags.value.get(sessionId)
+    const warnings: SessionWarning[] = []
+    if (flags?.modelAnswers) warnings.push('modelAnswers')
+    else if (flags?.modelMayHaveAnswered) warnings.push('modelMayHaveAnswered')
+    if (flags?.autoModeFailed) warnings.push('autoModeFailed')
+    if (flags?.noReviewer) warnings.push('noReviewer')
+    if (flags?.requestsUnseen) warnings.push('requestsUnseen')
+    if (flags?.canWrite) warnings.push('readOnlyCanWrite')
+    else if (flags?.mayHaveWritten)
+      warnings.push(flags.requestsUnseen ? 'readOnlyNotLimited' : 'readOnlyMayHaveWritten')
+    return warnings
+  }
+
+  /** T545 stp-10: whether a session still runs read-only, as far as Harnu sees (design.md "Read-only line"). */
+  function runsReadOnly(sessionId: string): boolean {
+    const flags = signalFlags.value.get(sessionId)
+    return flags?.readOnly === true && !flags.canWrite && !flags.requestsUnseen
+  }
+
+  /** T545 stp-11: whether a model answers, as the session was started to and as far as Harnu sees (design.md "Auto mode line"). */
+  function runsInAutoMode(sessionId: string): boolean {
+    const flags = signalFlags.value.get(sessionId)
+    return flags?.autoMode === true && !flags.requestsUnseen
   }
 
   /** The adapter layer's signal for a session (no signal, unknown), if it has one. */
@@ -3712,7 +3894,8 @@ export const useSessionsStore = defineStore('sessions', () => {
    * fallbacks) keep their direct write, so a background reconcile can never yank
    * an open view out from under the operator.
    */
-  function select(id: string): void {
+  function select(sessionId: string): void {
+    const id = rowIdOf(sessionId)
     operatorPick = id
     useUiStore().closeAllTakeovers()
     // Tabs shell S-7: the operator asked for a session, so a Folder View an agent's tab left on screen gives way.
@@ -3958,6 +4141,7 @@ export const useSessionsStore = defineStore('sessions', () => {
         /* swallow — never let a teardown error block model removal */
       }
     }
+    launchWaiters.get(sessionId)?.('the session was closed before it started')
     unregisterLiveSession(sessionId)
     dropArchived(sessionId)
     // Retire any pending background-boot bookkeeping (BUG-23): a dismissed dead
@@ -4173,12 +4357,16 @@ export const useSessionsStore = defineStore('sessions', () => {
 
     // Dedupe: surface the existing LIVE synthetic instead of spawning a second.
     // A dead one (completed/failed) is skipped — see doc comment above. A synthetic of another
-    // client is never the answer to this one's ask (T545 D3).
+    // client is never the answer to this one's ask (T545 D3). Neither is one whose client already named
+    // its session (T545 F5): it reads as new until the client lists it, but it is not blank. Nor is one an
+    // agent or a card made (T545 stp-11): it holds their prompt, and the operator's own choices would be lost.
     const existing = folder.sessions.find(
       (s) =>
         s.synthetic === true &&
         s.taskState !== 'completed' &&
         s.taskState !== 'failed' &&
+        s.idFromClient !== true &&
+        s.spawnedBy !== 'agent' &&
         s.provider === provider
     )
     if (existing) {
@@ -4381,7 +4569,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     agent: AgentSession,
     prePrompt?: string,
     bootOverride?: { model?: string; effort?: string },
-    opts?: { provider?: ProviderId }
+    opts?: { provider?: ProviderId; agentStart?: string }
   ): void {
     const folder = findFolderByPath(agent.folderPath)
     if (!folder) return
@@ -4463,9 +4651,13 @@ export const useSessionsStore = defineStore('sessions', () => {
     // never unmounted, by whichever view is foreground — see App.vue's
     // `showTerminalForeground`), so this grab drains the queue regardless of
     // what the operator is currently looking at.
-    enqueueAgentBoot(agent.syntheticId)
+    enqueueAgentBoot(agent.syntheticId, opts?.agentStart)
     armAgentBootDeadline(agent.syntheticId)
-    if (selectedId.value === null) selectedId.value = agent.syntheticId
+    if (selectedId.value === null) {
+      selectedId.value = agent.syntheticId
+      const start = agentStarts.get(agent.syntheticId)
+      if (start) start.shown = true
+    }
   }
 
   /**
@@ -4592,6 +4784,10 @@ export const useSessionsStore = defineStore('sessions', () => {
         // T215: a fork is a human gesture (the session context menu), so the
         // resulting session is the operator's, not an agent's.
         spawnedBy: 'operator',
+        // T545 F5: its client makes the copy.
+        ...(source.provider !== undefined && source.provider !== DEFAULT_SESSION_PROVIDER
+          ? { provider: source.provider }
+          : {}),
         forkSourceId: sourceSessionId
       }
       folder.sessions.unshift(synthetic)
@@ -5352,11 +5548,11 @@ export const useSessionsStore = defineStore('sessions', () => {
     return path ? (folders.value.find((f) => f.path === path) ?? null) : null
   }
 
-  /** Locate a session by uuid across all folders — globally unique. */
+  /** Locate a session by its row id, or by the address main knows it by, across all folders. */
   function findSessionById(sessionId: string): Session | null {
     // The index is rebuilt once per change of the fleet's membership (first folder wins, as a scan did),
     // so a hook event or a transcript append finds its session in O(1) instead of scanning every folder.
-    return sessionIndex.value.get(sessionId)?.session ?? null
+    return sessionIndex.value.get(rowIdOf(sessionId))?.session ?? null
   }
 
   /**
@@ -5377,7 +5573,7 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /** Resolve a session's owning folder alias (for the notification body). */
   function folderAliasOf(sessionId: string): string {
-    return sessionIndex.value.get(sessionId)?.folderAlias ?? ''
+    return sessionIndex.value.get(rowIdOf(sessionId))?.folderAlias ?? ''
   }
 
   /**
@@ -5391,9 +5587,10 @@ export const useSessionsStore = defineStore('sessions', () => {
    * Returns whether the session was found (BUG-173): `false` is the "owner not
    * loaded" signal a caller may route to a fallback. Existing callers ignore it.
    */
-  function activateSession(sessionId: string): boolean {
-    const session = findSessionById(sessionId)
+  function activateSession(id: string): boolean {
+    const session = findSessionById(id)
     if (!session) return false
+    const sessionId = session.sessionId
     const folder = findFolderBySessionId(sessionId)
     if (folder && filterQuery.value.trim() && !filteredFolders.value.includes(folder)) {
       setFilterQuery('')
@@ -5667,14 +5864,41 @@ export const useSessionsStore = defineStore('sessions', () => {
 
   /**
    * BUG-13: marks a row as starting. The returned call ends that; a failed launch counts as ended.
-   * It holds the row, not the id, which a new session can change while main is being asked.
+   * It holds the row, not the id, which a new session can change while main is being asked. It answers
+   * whether a card waited for this launch: whoever dispatched that card then tells the operator why it failed.
    */
-  function beginLaunch(sessionId: string): (failed: boolean) => void {
+  function beginLaunch(sessionId: string): (failed: boolean, reason?: string) => boolean {
     const row = findSessionById(sessionId)
     if (row) row.launch = 'pending'
-    return (failed) => {
+    return (failed, reason) => {
       if (row) row.launch = failed ? 'failed' : undefined
+      const waiter = launchWaiters.get(sessionId)
+      waiter?.(failed ? (reason ?? 'the session did not start') : null)
+      return waiter !== undefined
     }
+  }
+
+  /** T545 F7: who waits for the launch of a row, by the id the row was made with. */
+  const launchWaiters = new Map<string, (refusal: string | null) => void>()
+
+  /**
+   * T545 F7: why the launch of a card's row was refused, or null once it started. Another client can
+   * refuse after the row exists (a folder Codex does not trust), so its card is bound only after this.
+   * A refused row goes, and its tab with it. No answer in time counts as started: the row itself shows how it goes on.
+   */
+  async function cardLaunchRefusal(sessionId: string): Promise<string | null> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const refusal = await new Promise<string | null>((resolve) => {
+      launchWaiters.set(sessionId, resolve)
+      timer = setTimeout(() => resolve(null), CARD_LAUNCH_WAIT_MS)
+    })
+    clearTimeout(timer)
+    launchWaiters.delete(sessionId)
+    if (refusal !== null) {
+      putAway(sessionId)
+      closeSession(sessionId)
+    }
+    return refusal
   }
 
   /**
@@ -5808,7 +6032,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     'mode', // T123: Modes ▸ Learning teaching contract, read on every claude-resume spawn
     'spawnedBy', // T215: who caused this session to exist — gates message_session's recipient scope
     'resumeAnyway', // BUG-198 G4: the operator's "Resume anyway" override of a cloud-stub classification
-    'launch' // BUG-13: a launch being prepared must outlive a rescan
+    'launch', // BUG-13: a launch being prepared must outlive a rescan
+    'boundNativeId', // T545 F5: the conversation the row's terminal went on with
+    'idFromClient'
   ])
 
   function reconcileSessions(curArr: Session[], nextArr: Session[], keepOrder = false): void {
@@ -5879,8 +6105,13 @@ export const useSessionsStore = defineStore('sessions', () => {
    * their identity and only changed fields are written. Reassigning
    * `folders.value` to all-new objects on every reload was what re-rendered the
    * entire sidebar and caused the visible stutter — this writes just the delta.
+   *
+   * A worktree removed outside Harnu goes away here, with no event of its own, so the rows that are in
+   * no folder afterwards are told to {@link registerRowsGoneHandler} as {@link dropFolder} does. A row
+   * that moved to another folder is still there, and one that took its real id left the list before this.
    */
   function commitFolders(next: Folder[], keepOrder = false): void {
+    const before = folders.value.flatMap((f) => f.sessions.map((s) => s.sessionId))
     const curByPath = new Map(folders.value.map((f) => [f.path, f]))
     const result: Folder[] = []
     for (const nf of next) {
@@ -5906,6 +6137,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     // `folders.value` untouched so the zone computeds stay cached.
     const ordered = keepOrder ? keepShownOrder(folders.value, result) : result
     if (!sameOrder(folders.value, ordered)) folders.value = ordered
+    const now = new Set(folders.value.flatMap((f) => f.sessions.map((s) => s.sessionId)))
+    const gone = before.filter((id) => !now.has(id))
+    if (gone.length > 0) for (const fn of rowsGoneHandlers) fn(gone)
   }
 
   /**
@@ -6189,19 +6423,57 @@ export const useSessionsStore = defineStore('sessions', () => {
    */
   function resolveBoundClientSynthetics(merged: Folder[]): Set<string> {
     const absorbed = new Set<string>()
+    const listed = (f: Folder | undefined, sid: string): Session | undefined =>
+      f?.sessions.find((s) => s.sessionId === sid && s.synthetic !== true)
+    const listedAnywhere = (sid: string): Session | undefined => {
+      for (const f of merged) {
+        const row = listed(f, sid)
+        if (row) return row
+      }
+      return undefined
+    }
     for (const f of folders.value) {
-      for (const synth of [...f.sessions]) {
-        if (synth.synthetic !== true || synth.provider === undefined) continue
-        const sid = claimOfKey(synth.sessionId)?.sid
-        if (sid === undefined || sid === synth.sessionId) continue
-        const target = merged.find((m) => m.path === f.path)
-        const realRow = target?.sessions.find((s) => s.sessionId === sid && s.synthetic !== true)
-        if (!target || !realRow) continue
-        absorbed.add(synth.sessionId)
-        absorbSyntheticIntoRealRow(synth, realRow, target.path, 'identity-bound')
+      for (const row of [...f.sessions]) {
+        if (row.provider === undefined) continue
+        const own = row.idFromClient === true ? row.boundNativeId : undefined
+        if (row.synthetic !== true) {
+          // T545 F5: a listed row whose terminal went on with a conversation that is listed now.
+          if (own === undefined || own === row.sessionId || !listedAnywhere(own)) continue
+          const runs = claimOfKey(row.sessionId)?.sid === own
+          const next = listedAnywhere(row.sessionId)
+          for (const r of next ? [row, next] : [row]) endFollow(r, runs)
+          if (runs) moveClientRow(row.sessionId, own)
+          continue
+        }
+        // T545 F5: the id a client gave stands after its process ended, and names one conversation,
+        // whichever folder that is listed in.
+        const sid = claimOfKey(row.sessionId)?.sid ?? own
+        if (sid === undefined || sid === row.sessionId) continue
+        const here = merged.find((m) => m.path === f.path)
+        const realRow = listed(here, sid) ?? (own === sid ? listedAnywhere(sid) : undefined)
+        if (!realRow) continue
+        absorbed.add(row.sessionId)
+        absorbSyntheticIntoRealRow(row, realRow, f.path, 'identity-bound')
       }
     }
     return absorbed
+  }
+
+  /** The row follows no other conversation any more. `left`: its terminal went away with that one. */
+  function endFollow(row: Session, left: boolean): void {
+    row.boundNativeId = undefined
+    row.idFromClient = undefined
+    if (!left) return
+    row.taskState = undefined
+    row.failureReason = undefined
+    row.resetsAt = undefined
+  }
+
+  /** T545 F5: the live terminal of the listed row `from` runs the conversation of the row `to`. */
+  function moveClientRow(from: string, to: string): void {
+    markUrgencyAnswered(from)
+    if (selectedId.value === from) selectedId.value = to
+    fireMigrate(from, to, 'identity-bound', true)
   }
 
   /**
@@ -6957,12 +7229,18 @@ export const useSessionsStore = defineStore('sessions', () => {
     const via: MigrateVia = c.via === 'identity' ? 'identity-bound' : 'companion'
     const row = findSessionById(c.key)
     if (!row) return false
-    // Already done: the transcript's id is the row's, or a collapse already took it.
-    if (row.sessionId === sessionId || bornSyntheticIds.has(sessionId)) return true
+    // Already done: the transcript's id is the row's, or a collapse already took it. T545 F5: not when
+    // the client itself named the row's conversation, since a new one can resume one made here.
+    if (row.sessionId === sessionId) return true
+    if (c.via !== 'identity' && bornSyntheticIds.has(sessionId)) return true
     const folder = folders.value.find((f) => f.sessions.includes(row))
     if (!folder) return false
     if (row.synthetic === true) {
-      const realRow = folder.sessions.find((s) => s.sessionId === sessionId && s.synthetic !== true)
+      const real = (s: Session): boolean => s.sessionId === sessionId && s.synthetic !== true
+      // T545 F5: an id its client gave names one conversation, whichever folder that is listed in.
+      const realRow =
+        folder.sessions.find(real) ??
+        (row.idFromClient === true ? allSessions.value.find(real) : undefined)
       if (realRow && realRow !== row) {
         // The reader surfaced the real row first: keep it, drop the synthetic, re-key the PTY.
         absorbSyntheticIntoRealRow(row, realRow, folder.path, via)
@@ -7017,15 +7295,45 @@ export const useSessionsStore = defineStore('sessions', () => {
    * (it is sent before the process exists); if the transcript's row is already in the model, the
    * row named by the binding takes it now.
    */
-  function applyIdentityBound(key: string, sid: string): void {
-    if (typeof key !== 'string' || typeof sid !== 'string' || key === sid) return
+  function applyIdentityBound(key: string, sid: string, idFromClient: boolean): void {
+    if (typeof key !== 'string' || typeof sid !== 'string') return
+    if (key === sid) {
+      // T545 F5: its terminal is back on the row's own conversation.
+      const back = findSessionById(key)
+      if (back?.boundNativeId === undefined) return
+      forgetIdentity(key)
+      endFollow(back, false)
+      return
+    }
     bindIdentity(key, sid)
     const row = findSessionById(key)
-    if (!row || row.synthetic !== true) return
+    if (!row) return
+    if (row.synthetic !== true) {
+      if (row.provider === undefined || !idFromClient) return
+      if (findSessionById(sid)) {
+        endFollow(row, true)
+        moveClientRow(key, sid)
+      } else {
+        row.boundNativeId = sid
+        row.idFromClient = true
+      }
+      return
+    }
+    row.boundNativeId = sid
+    row.idFromClient = idFromClient
     const landed = findSessionById(sid)
     if (!landed || landed.synthetic === true) return
     const c = claimFor(sid)
     if (c && c.key === key) bindByClaim(c, sid)
+  }
+
+  /** Main let go of a row's binding: it moved, or its process ended. */
+  function applyIdentityReleased(p: { harnuSessionId: string; blank?: true }): void {
+    forgetIdentity(p.harnuSessionId)
+    // T545 F5: its terminal ended in a conversation nothing was said in. A listed row opens its own
+    // again; one that was never listed has no other.
+    const row = p.blank === true ? findSessionById(p.harnuSessionId) : null
+    if (row && row.synthetic !== true) endFollow(row, false)
   }
 
   function reconcileSessionAdded(slug: string, sessionId: string): void {
@@ -7176,7 +7484,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     const holds = folders.value[idx]?.sessions.some((s) =>
       isRunningSession(s, livePtySessionIds.value)
     )
-    if (idx !== -1 && !holds) folders.value.splice(idx, 1)
+    if (idx !== -1 && !holds) dropFolder(idx)
     if (selectedId.value) {
       const stillExists = allSessions.value.some((s) => s.sessionId === selectedId.value)
       if (!stillExists) selectedId.value = null
@@ -7345,7 +7653,7 @@ export const useSessionsStore = defineStore('sessions', () => {
           if (folder && isRunningFolder(folder, buildClassifyCtx())) void reloadModelDebounced()
           else if (folder) {
             const idx = folders.value.indexOf(folder)
-            if (idx !== -1) folders.value.splice(idx, 1)
+            if (idx !== -1) dropFolder(idx)
           }
           if (selectedId.value) {
             const stillExists = allSessions.value.some((s) => s.sessionId === selectedId.value)
@@ -7628,7 +7936,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     // Subscribed before the pull, so a binding sent meanwhile is not lost; the pull only adds.
     if (typeof window.api.onIdentityBound === 'function') {
       cleanupFns.push(
-        window.api.onIdentityBound((b) => applyIdentityBound(b.harnuSessionId, b.nativeId))
+        window.api.onIdentityBound((b) =>
+          applyIdentityBound(b.harnuSessionId, b.nativeId, b.idFromClient)
+        )
       )
     }
     // T545 C5: "no signal" and `unknown`, streamed as they flip; the pull re-hydrates a reload.
@@ -7644,13 +7954,14 @@ export const useSessionsStore = defineStore('sessions', () => {
         .catch(() => {})
     }
     if (typeof window.api.onIdentityReleased === 'function') {
-      cleanupFns.push(window.api.onIdentityReleased((p) => forgetIdentity(p.harnuSessionId)))
+      cleanupFns.push(window.api.onIdentityReleased(applyIdentityReleased))
     }
     if (typeof window.api.identityBindings === 'function') {
       void window.api
         .identityBindings()
         .then((list) => {
-          for (const b of list ?? []) applyIdentityBound(b.harnuSessionId, b.nativeId)
+          for (const b of list ?? [])
+            applyIdentityBound(b.harnuSessionId, b.nativeId, b.idFromClient)
         })
         .catch(() => {})
     }
@@ -7795,6 +8106,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     selectedPath,
     allSessions,
     sessionIndex,
+    rowIdOf,
+    addressOf,
     watcherStatus,
     prefsBySession,
     keyboardCursor,
@@ -7865,6 +8178,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     armAgentBootDeadline,
     armAgentCorrelationForBoot,
     takeAgentBoots,
+    takeAgentStart,
     retrySyntheticBoot,
     markSyntheticBootFailed,
     // Injection watchdog escalation (docs/specs/2026-07-15-preprompt-injection-watchdog.md).
@@ -7888,8 +8202,10 @@ export const useSessionsStore = defineStore('sessions', () => {
     registerMigrateHandler,
     takeOperatorPick,
     registerReloadHandler,
+    registerRowsGoneHandler,
     markSessionExited,
     beginLaunch,
+    cardLaunchRefusal,
     toggleFolder,
     toggleGroup,
     groupInVisible,
@@ -7930,6 +8246,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     activityOf,
     sessionSignal,
     missedEnvironmentDoc,
+    sessionWarnings,
+    runsReadOnly,
+    runsInAutoMode,
     gatesOf,
     applySessionSignal,
     forgottenSessions,
@@ -7958,6 +8277,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     isSessionRemoteControlOn,
     setSessionRemoteControl,
     isSessionOrchestratorOn,
+    refreshOrchestratorGate,
     toggleOrchestrator,
     registerLiveSession,
     unregisterLiveSession,

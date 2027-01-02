@@ -23,6 +23,7 @@ function harness() {
   let now = 0
   let state: SessionState | undefined = 'idle'
   let hold: NoticeHoldReason | undefined
+  let heldAt = 0
   const timers: Array<{ at: number; fn: () => void; live: boolean }> = []
   const delivered: string[] = []
   const notices: DeliveryNotice[] = []
@@ -38,7 +39,7 @@ function harness() {
       return a
     },
     stateOf: () => state,
-    holdOf: () => hold,
+    holdOf: (_recipient, since = 0) => (heldAt >= since ? hold : undefined),
     report: (n) => void notices.push(n),
     setTimer: (fn, ms) => {
       const t = { at: now + ms, fn, live: true }
@@ -62,7 +63,7 @@ function harness() {
     }
     now = end
   }
-  const send = (n: number) =>
+  const send = (n: number, over: { recipient?: string; parked?: boolean } = {}) =>
     d.send({
       recipient: R,
       ref: { harnuSessionId: R },
@@ -70,7 +71,8 @@ function harness() {
       body: `body ${n}`,
       folder: '/w',
       label: 'w · 0f8fad5b',
-      parked: false
+      parked: false,
+      ...over
     })
   return {
     d,
@@ -82,7 +84,10 @@ function harness() {
     advance,
     flush,
     setState: (s: SessionState | undefined) => (state = s),
-    setHold: (h: NoticeHoldReason | undefined) => (hold = h),
+    setHold(h: NoticeHoldReason | undefined): void {
+      hold = h
+      heldAt = now
+    },
     setNow: (v: number) => (now = v)
   }
 }
@@ -125,6 +130,53 @@ describe('createMessageDelivery', () => {
     h.answers.push({ outcome: 'queued' })
     expect(await h.send(1)).toMatchObject({ status: 'queued', waitingFor })
   })
+
+  it('waitingFor names no reason from long before the message, and the one its own try found', async () => {
+    const h = harness()
+    h.setHold('not-empty')
+    await h.advance(2 * MESSAGE_RETRY_MS + 1)
+    h.answers.push({ outcome: 'queued' })
+    expect(await h.send(1)).toMatchObject({ status: 'queued', waitingFor: 'prompt-busy' })
+    await h.advance(MESSAGE_RETRY_MS)
+
+    let answer = (_: DeliveryResult): void => {}
+    h.answers.push(new Promise((resolve) => (answer = resolve)))
+    const sent = h.send(2)
+    await h.advance(1_000)
+    h.setHold('unreadable')
+    answer({ outcome: 'queued' })
+    expect(await sent).toMatchObject({ status: 'queued', waitingFor: 'prompt-unreadable' })
+  })
+
+  it('waitingFor names no reason from long before the message, also when another queued during its try', async () => {
+    const h = harness()
+    h.setHold('not-empty')
+    await h.advance(2 * MESSAGE_RETRY_MS + 1)
+    let answer = (_: DeliveryResult): void => {}
+    h.answers.push(new Promise((resolve) => (answer = resolve)))
+    const first = h.send(1)
+    expect(await h.send(2)).toMatchObject({ status: 'queued', waitingFor: 'prompt-busy' })
+    answer({ outcome: 'queued' })
+    expect(await first).toMatchObject({ status: 'queued', waitingFor: 'prompt-busy' })
+  })
+
+  it.each(['not-empty', 'unreadable'] as const)(
+    'waitingFor of a message behind a stuck one names what the last tries found: %s',
+    async (why) => {
+      const h = harness()
+      h.answers.push({ outcome: 'queued' })
+      const first = h.send(1)
+      h.setHold(why)
+      await first
+      // As long as a try is under way or late, the reason of the one before it counts.
+      await h.advance(MESSAGE_RETRY_MS - 1)
+      expect(await h.send(2)).toMatchObject({ status: 'queued', waitingFor: `prompt-${why}` })
+      h.setNow(2 * MESSAGE_RETRY_MS)
+      expect(await h.send(3)).toMatchObject({ status: 'queued', waitingFor: `prompt-${why}` })
+      h.setNow(2 * MESSAGE_RETRY_MS + 1)
+      expect(await h.send(4)).toMatchObject({ status: 'queued', waitingFor: 'prompt-busy' })
+    }
+  )
 
   it('a notice refused as busy while the session stays idle is retried on a timer', async () => {
     const h = harness()
@@ -181,6 +233,45 @@ describe('createMessageDelivery', () => {
       'msg-00000001',
       'expired'
     ])
+  })
+})
+
+describe('one try at a time per session', () => {
+  const held = (h: ReturnType<typeof harness>) => {
+    let settle!: (r: DeliveryResult) => void
+    h.answers.push(new Promise<DeliveryResult>((r) => (settle = r)))
+    return settle
+  }
+
+  it('a second idle edge starts no second try while a queued message is on its way', async () => {
+    const h = harness()
+    await h.send(1, { parked: true })
+    await h.send(2, { parked: true })
+    const settle = held(h)
+    h.d.onTaskEvent({ sessionId: R, taskState: 'idle' })
+    await h.flush()
+    h.d.onTaskEvent({ sessionId: R, taskState: 'idle' })
+    await h.flush()
+    expect(h.delivered).toEqual([])
+    expect(h.d.queued(R)).toBe(1)
+    settle({ outcome: 'delivered' })
+    await h.flush()
+    expect(h.delivered).toEqual([env(1).id])
+  })
+
+  it('nor while the first try of a new message is on its way', async () => {
+    const h = harness()
+    const settle = held(h)
+    const first = h.send(1)
+    await h.flush()
+    await h.send(2)
+    h.d.onTaskEvent({ sessionId: R, taskState: 'idle' })
+    await h.flush()
+    expect(h.delivered).toEqual([])
+    expect(h.d.queued(R)).toBe(1)
+    settle({ outcome: 'delivered' })
+    expect(await first).toEqual({ status: 'delivered' })
+    expect(h.delivered).toEqual([env(1).id])
   })
 })
 
@@ -241,5 +332,95 @@ describe('the body store', () => {
     expect(s.has('msg-00000001')).toBe(true)
     expect(() => s.put({ ...m, body: 'second' })).toThrow(/collision/)
     expect(s.read('msg-00000001', R)).toMatchObject({ body: 'first' })
+  })
+})
+
+describe('the session ends while its notice is on the way', () => {
+  const wait = () => {
+    let settle!: (r: DeliveryResult) => void
+    const answer = new Promise<DeliveryResult>((r) => (settle = r))
+    return { answer, settle }
+  }
+
+  it('a queued one that did not go is reported now, and does not wait on', async () => {
+    const h = harness()
+    h.setState('working')
+    h.answers.push({ outcome: 'queued' })
+    await h.send(1)
+    const { answer, settle } = wait()
+    h.answers.push(answer)
+    h.setState('idle')
+    h.d.onTaskEvent({ sessionId: R, taskState: 'idle' })
+    await h.flush()
+    h.d.onSessionEnd(R)
+    settle({ outcome: 'queued' })
+    await h.flush()
+    expect(h.notices).toMatchObject([{ outcome: 'expired', why: 'session-ended' }])
+    expect(h.d.queued(R)).toBe(0)
+    expect(h.store.has(env(1).id)).toBe(false)
+  })
+
+  it('a first try that did not go is refused, not queued', async () => {
+    const h = harness()
+    const { answer, settle } = wait()
+    h.answers.push(answer)
+    const sent = h.send(1)
+    await h.flush()
+    h.d.onSessionEnd(R)
+    settle({ outcome: 'queued' })
+    expect(await sent).toMatchObject({ status: 'refused', reason: expect.stringMatching(/ended/) })
+    expect(h.d.queued(R)).toBe(0)
+    expect(h.store.has(env(1).id)).toBe(false)
+  })
+
+  it('an end from before counts for no later message', async () => {
+    const h = harness()
+    h.d.onSessionEnd(R)
+    h.answers.push({ outcome: 'queued' })
+    expect(await h.send(1)).toMatchObject({ status: 'queued' })
+  })
+})
+
+describe('Harnu quits', () => {
+  it('reports every message that waits, once, and keeps no body', () => {
+    const h = harness()
+    const other = 'codex:7c9e6679-7425-40de-944b-e07fc1f90ae7'
+    h.setState('working')
+    h.answers.push({ outcome: 'queued' })
+    const parked = h.send(1, { parked: true })
+    const working = h.send(2, { recipient: other, parked: true })
+    return Promise.all([parked, working]).then(() => {
+      h.d.onQuit()
+      h.d.onSessionEnd(other)
+      expect(h.notices).toMatchObject([
+        { messageId: env(1).id, recipient: R, outcome: 'expired', why: 'quit' },
+        { messageId: env(2).id, recipient: other, outcome: 'expired', why: 'quit' }
+      ])
+      expect(h.store.has(env(1).id)).toBe(false)
+      expect(h.store.has(env(2).id)).toBe(false)
+    })
+  })
+
+  it('a queued one on its way that did not go is reported too', async () => {
+    const h = harness()
+    await h.send(1, { parked: true })
+    let settle!: (r: DeliveryResult) => void
+    h.answers.push(new Promise<DeliveryResult>((r) => (settle = r)))
+    h.d.onTaskEvent({ sessionId: R, taskState: 'idle' })
+    await h.flush()
+    h.d.onQuit()
+    expect(h.notices).toEqual([])
+    settle({ outcome: 'queued' })
+    await h.flush()
+    expect(h.notices).toMatchObject([{ messageId: env(1).id, outcome: 'expired', why: 'quit' }])
+    expect(h.d.queued(R)).toBe(0)
+  })
+
+  it('a message sent after that is refused, not stored', async () => {
+    const h = harness()
+    h.d.onQuit()
+    expect(await h.send(1, { parked: true })).toMatchObject({ status: 'refused' })
+    expect(h.store.has(env(1).id)).toBe(false)
+    expect(h.d.queued(R)).toBe(0)
   })
 })

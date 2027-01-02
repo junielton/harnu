@@ -60,6 +60,7 @@ import { installTerminalKeymap } from './terminalKeymap'
 import { registerWriter, unregisterWriter } from './terminal-bus'
 import { pasteAndSubmit } from '../components/prompt-inject'
 import { isSpawnRefused } from './cloud-session'
+import { refusalText } from './automations-view'
 import {
   acquireInjectionTargetWithRetry,
   createInjectGate,
@@ -69,6 +70,8 @@ import { injectionVerdict } from '../stores/injection-watchdog'
 import { injectionLedger } from '../stores/injection-ledger'
 import { registerFileLinkProvider } from './terminal-file-links'
 import { useHelpersStore } from '../stores/helpers'
+import { useClientsStore } from '../stores/clients'
+import { unsupportedText } from './client-choice'
 import { i18n } from '../i18n'
 import { hostViews, sessionsOnScreen } from './visible-sessions'
 import { TERMINAL_LINE_HEIGHT } from './terminal-line-height'
@@ -153,10 +156,19 @@ interface Host {
 /** Every live terminal, keyed by session id. */
 const liveTerminals = new Map<string, LiveTerminal>()
 
-/** A create in flight. A close marks it: it then starts nothing, and kills what main answers. */
+/**
+ * A create in flight: its launch can take seconds, and its row can go away meanwhile. A close marks
+ * it: it then starts nothing, and kills what main answers.
+ */
 interface PendingCreate {
   closed: boolean
   done: Promise<LiveTerminal | undefined>
+  /** The id main knows the launch by. */
+  launchedAs: string
+  /** The id its row took while it started (T545 F5). */
+  movedTo?: string
+  /** T545 stp-11: main's ticket, when this is the start it asked for. */
+  agentStart?: string
 }
 
 /** In-flight creates, keyed by session id, so two shows of one id never spawn two PTYs (I1). */
@@ -499,7 +511,12 @@ function createOnce(
 ): Promise<LiveTerminal | undefined> {
   const prior = creatingTerminals.get(sessionId)
   if (prior && !prior.closed) return prior.done
-  const state = { closed: false }
+  const state: Omit<PendingCreate, 'done'> = { closed: false, launchedAs: sessionId }
+  const agentStart = useSessionsStore().takeAgentStart(
+    sessionId,
+    wakeGesture === 'select' ? 'screen' : 'queue'
+  )
+  if (agentStart) state.agentStart = agentStart
   const start = (): Promise<LiveTerminal | undefined> =>
     createLiveTerminal(sessionId, into, state, wakeGesture)
   const pending: PendingCreate = Object.assign(state, {
@@ -507,7 +524,8 @@ function createOnce(
   })
   creatingTerminals.set(sessionId, pending)
   void pending.done.finally(() => {
-    if (creatingTerminals.get(sessionId) === pending) creatingTerminals.delete(sessionId)
+    const key = pending.movedTo ?? sessionId
+    if (creatingTerminals.get(key) === pending) creatingTerminals.delete(key)
   })
   return pending.done
 }
@@ -515,9 +533,11 @@ function createOnce(
 async function createLiveTerminal(
   sessionId: string,
   into: Host,
-  pending: { closed: boolean },
+  pending: Omit<PendingCreate, 'done'>,
   wakeGesture?: 'select' | 'peer-message'
 ): Promise<LiveTerminal | undefined> {
+  // A second start can be closed while it waits for the first one to answer.
+  if (pending.closed) return undefined
   // Before the first await, and before the xterm: the light is up in the tick that asked.
   const bootId = startBoot(sessionId)
   let live: LiveTerminal | undefined
@@ -535,7 +555,7 @@ async function buildLiveTerminal(
   sessionId: string,
   into: Host,
   bootId: number | undefined,
-  pending: { closed: boolean },
+  pending: Omit<PendingCreate, 'done'>,
   wakeGesture?: 'select' | 'peer-message'
 ): Promise<LiveTerminal | undefined> {
   const sessions = useSessionsStore()
@@ -602,8 +622,10 @@ async function buildLiveTerminal(
       agentControlled: spec.agentControlled,
       // T123: the mode this session was born in.
       mode: spec.mode,
-      // T215: who caused this spawn. The entry's own origin wins; else the gesture decides.
-      spawnedBy: spec.spawnedBy ?? (wakeGesture === 'peer-message' ? 'agent' : 'operator'),
+      // T215: who caused this session, as its row was made. A row that names nobody is the operator's,
+      // also when it is woken: a walk or a comment of theirs does that too (T545 stp-11).
+      spawnedBy: spec.spawnedBy ?? 'operator',
+      ...(pending.agentStart ? { agentStart: pending.agentStart } : {}),
       // BUG-70 §4: stamp the park ledger with the real gesture.
       ...(wakeGesture ? { wakeGesture } : {}),
       // T545 D2: another client's row launches through its adapter.
@@ -611,9 +633,14 @@ async function buildLiveTerminal(
     })
   } catch (e) {
     // A closed launch is refused by main: that is what the close asked for.
-    launched(!pending.closed)
-    if (!pending.closed) {
-      const message = spawnFailureText(e)
+    // BUG-43: main says why in English; the operator reads it in their language.
+    const unsupported = unsupportedText(
+      spec.agent && useClientsStore().infoFor(spec.agent.provider),
+      i18n.global.t
+    )
+    const message = unsupported ?? spawnFailureText(e)
+    const cardWaited = launched(!pending.closed, refusalText(message))
+    if (!pending.closed && !cardWaited) {
       useUiStore().pushToast({
         kind: 'danger',
         title: i18n.global.t('terminalPane.spawnFailed'),
@@ -623,6 +650,8 @@ async function buildLiveTerminal(
     t.dispose()
     return undefined
   }
+  // Also when it was closed: the terminal opened, so its first prompt may have run.
+  if (sessionEntry?.synthetic === true) sessionEntry.launched = true
 
   // Closed while main's answer was on the way: no row shows this process, so it ends here.
   if (pending.closed) {
@@ -635,7 +664,42 @@ async function buildLiveTerminal(
   const live = wireLiveTerminal(sessionId, t, ptyId, into, bootId)
   launched(false)
   live.cleanups.push(registerFileLinkProvider(t, fileLinkContext()))
+  if (pending.movedTo !== undefined) moveLiveTerminal(live, pending.movedTo)
   return live
+}
+
+/** Let go of a terminal that is still on its way: main starts nothing for it. False when there is none. */
+function dropCreating(sessionId: string): boolean {
+  const pending = creatingTerminals.get(sessionId)
+  if (!pending || pending.closed) return false
+  pending.closed = true
+  window.api.ptyCancelCreate(pending.launchedAs)
+  return true
+}
+
+/**
+ * A synthetic got its real uuid (U-1.6): move the same live terminal under the new key.
+ *
+ * T545 F5: that row can have a terminal already, when `/resume` opened its conversation in it. One that
+ * has ended makes way for the running one (of two, the moved one stays), and this returns true.
+ */
+function moveLiveTerminal(live: LiveTerminal, toId: string): boolean {
+  const sessions = useSessionsStore()
+  const fromId = live.sessionId
+  const there = toId === fromId ? undefined : liveTerminals.get(toId)
+  const goes = there?.dead ? there : there && live.dead ? live : undefined
+  if (goes) disposeLiveTerminal(goes)
+  liveTerminals.delete(fromId)
+  if (goes === live) return true
+  liveTerminals.set(toId, live)
+  live.sessionId = toId
+  sessions.unregisterLiveSession(fromId)
+  sessions.registerLiveSession(toId)
+  rekeyInjectionWatchdog(fromId, toId)
+  unregisterWriter(fromId)
+  registerWriter(toId, (data) => window.api.ptyWrite(live.ptyId, data))
+  window.api.ptyRekey(fromId, toId)
+  return goes !== undefined
 }
 
 /**
@@ -1377,7 +1441,7 @@ export async function showInHost(hostId: string, sessionId: string | null): Prom
   const otherSelected = !!selected && selected !== live.sessionId
   if (live.hostId === hostId && host.primary && !onStrip && !otherSelected) live.term.focus()
   // T119: it has a live PTY again, so it is no longer parked.
-  sessions.clearHibernated(sessionId)
+  sessions.clearHibernated(live.sessionId)
 }
 
 /** The session whose terminal is in host `hostId` right now, or null. */
@@ -1503,16 +1567,15 @@ export function installSessionHost(): void {
     // Before the early return: a boot that failed has a record and no terminal.
     boots.delete(sessionId)
     // No terminal yet: the launch is still being prepared, and must not end up running (D3-1).
-    const pending = creatingTerminals.get(sessionId)
-    if (pending) {
-      pending.closed = true
-      window.api.ptyCancelCreate(sessionId)
-    }
+    dropCreating(sessionId)
     const live = liveTerminals.get(sessionId)
     if (!live) return
     disposeLiveTerminal(live)
     liveTerminals.delete(sessionId)
   })
+
+  // Rows that went away with their folder: a start nobody can see any more is let go.
+  sessions.registerRowsGoneHandler((ids) => ids.forEach(dropCreating))
 
   /**
    * Restart a session's `claude` (`reloadSession`): dispose, and respawn right away when it is
@@ -1520,7 +1583,12 @@ export function installSessionHost(): void {
    */
   sessions.registerReloadHandler(async (sessionId: string) => {
     const live = liveTerminals.get(sessionId)
-    const shownIn = live?.hostId ?? null
+    let shownIn = live?.hostId ?? null
+    if (!live && creatingTerminals.has(sessionId)) {
+      // Still starting: start it over where it is asked for. Out of sight it is new already.
+      shownIn = [...hosts.values()].find((h) => h.want === sessionId)?.id ?? null
+      if (shownIn) dropCreating(sessionId)
+    }
     if (live) {
       disposeLiveTerminal(live)
       liveTerminals.delete(sessionId)
@@ -1542,29 +1610,31 @@ export function installSessionHost(): void {
     sessions.markHibernated(sessionKey)
   })
 
-  // A synthetic got its real uuid (U-1.6): move the same live terminal under the new key.
   sessions.registerMigrateHandler((fromId: string, toId: string) => {
     const live = liveTerminals.get(fromId)
-    if (!live) return
-    liveTerminals.delete(fromId)
-    liveTerminals.set(toId, live)
-    live.sessionId = toId
+    const pending = creatingTerminals.get(fromId)
+    const starting = pending !== undefined && !pending.closed
+    if (!live && !starting) return
+    let madeWay = false
+    if (live) madeWay = moveLiveTerminal(live, toId)
+    else if (starting) {
+      // Moved once it is there: main still knows it by the id it was launched with.
+      pending.movedTo = toId
+      creatingTerminals.delete(fromId)
+      creatingTerminals.set(toId, pending)
+    }
+    // After the move: the terminal that made way took its own boot with it.
     const boot = boots.get(fromId)
     if (boot) {
       boots.delete(fromId)
       boots.set(toId, boot)
     }
-    sessions.unregisterLiveSession(fromId)
-    sessions.registerLiveSession(toId)
-    rekeyInjectionWatchdog(fromId, toId)
-    unregisterWriter(fromId)
-    registerWriter(toId, (data) => window.api.ptyWrite(live.ptyId, data))
-    window.api.ptyRekey(fromId, toId)
     for (const host of hosts.values()) {
       if (host.want !== fromId) continue
       host.want = toId
       publishView(host)
     }
+    if (madeWay) reconcile()
   })
 
   const mcp = getMcpApi()

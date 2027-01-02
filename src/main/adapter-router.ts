@@ -15,7 +15,8 @@
  * **The pre-binding buffer** (ADR-0028 §2) holds an event that names only a native id while its
  * provider has a launch still waiting for its identity and that native id is not bound yet: a
  * provider that cannot take a minted id reports its own, and an event can outrun the handshake. It is
- * per provider, holds at most {@link EARLY_BUFFER_MAX_EVENTS} events or {@link EARLY_BUFFER_MAX_AGE_MS}
+ * per provider, never holds an event of a session Harnu already knew (bound before, its binding released
+ * or not, or being resumed), holds at most {@link EARLY_BUFFER_MAX_EVENTS} events or {@link EARLY_BUFFER_MAX_AGE_MS}
  * of them, and replays them in source order on `identity.bound`. An overflow or an expiry drops the
  * event and counts it ({@link droppedEarlyEvents}). An adapter that mints every id (Claude) binds
  * before its process exists, so for it the buffer stays empty and an unbound native id is a session
@@ -37,7 +38,8 @@ import type {
   AdapterNotice,
   AdapterOwnSession,
   HarnuSessionId,
-  ProviderId
+  ProviderId,
+  SessionRef
 } from '../shared/agent-adapter'
 import { DEFAULT_SESSION_PROVIDER, parseSessionId } from '../shared/session-id'
 import {
@@ -84,6 +86,13 @@ export interface AdapterRouter {
   route(provider: ProviderId, event: AdapterEvent): RoutedEvent[]
   /** Harnu is about to launch a row whose native id it does not know yet. */
   noteLaunch(provider: ProviderId, harnuSessionId: HarnuSessionId): void
+  /** T545 F5: Harnu is about to resume this session: its events are never held back. */
+  noteKnown(provider: ProviderId, nativeId: string): void
+  /**
+   * T545 F3: that launch failed: the row awaits no identity any more. BUG-24: when no other row of the
+   * provider awaits one either, nothing will replay what was held, so it is delivered now, by native id.
+   */
+  cancelLaunch(provider: ProviderId, harnuSessionId: HarnuSessionId): void
   /**
    * T545 E1: a hook named Harnu's row and its own native id. Binds them when the row is a launch of
    * `provider` still awaiting its identity and no row holds the native id; returns what that routed
@@ -120,6 +129,11 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
   /** provider → native id → binding. Insertion-ordered for the cap. */
   const byNative = new Map<ProviderId, Map<string, Binding>>()
   const byRow = new Map<HarnuSessionId, Binding>()
+  /**
+   * provider → the native ids Harnu bound or resumed, kept after a release: a re-keyed session runs on
+   * with no binding, and its events are not another launch's early ones. The oldest goes first.
+   */
+  const known = new Map<ProviderId, Set<string>>()
   /** Rows launched without a known native id, per provider. */
   const awaiting = new Map<ProviderId, Set<HarnuSessionId>>()
   const buffers = new Map<ProviderId, Array<{ event: AdapterEvent; at: number }>>()
@@ -148,6 +162,14 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
     if (set.size > BINDINGS_CAP) set.delete(set.values().next().value as string)
   }
 
+  function noteKnown(provider: ProviderId, nativeId: string): void {
+    let ids = known.get(provider)
+    if (!ids) known.set(provider, (ids = new Set()))
+    ids.delete(nativeId)
+    ids.add(nativeId)
+    if (ids.size > BINDINGS_CAP) ids.delete(ids.values().next().value as string)
+  }
+
   function expire(provider: ProviderId): void {
     const buf = buffers.get(provider)
     if (!buf) return
@@ -170,6 +192,7 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
     natives.set(nativeId, b)
     byRow.set(harnuSessionId, b)
     awaiting.get(provider)?.delete(harnuSessionId)
+    noteKnown(provider, nativeId)
     if (byRow.size > BINDINGS_CAP) {
       const oldest = byRow.values().next().value as Binding
       byRow.delete(oldest.harnuSessionId)
@@ -206,6 +229,7 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
     const { ref } = event
     if (ref.harnuSessionId !== undefined) return false
     if (byNative.get(provider)?.has(ref.nativeId)) return false
+    if (known.get(provider)?.has(ref.nativeId)) return false
     if (deps.mintsSessionId(provider)) return false
     return (awaiting.get(provider)?.size ?? 0) > 0
   }
@@ -271,6 +295,15 @@ export function createAdapterRouter(deps: RouterDeps): AdapterRouter {
   return {
     route,
     noteLaunch,
+    noteKnown,
+    cancelLaunch(provider, harnuSessionId) {
+      const rows = awaiting.get(provider)
+      if (!rows?.delete(harnuSessionId) || rows.size > 0) return
+      expire(provider)
+      const held = buffers.get(provider) ?? []
+      buffers.delete(provider)
+      for (const b of held) deliver(provider, b.event, [])
+    },
     bindFromHook(provider, harnuSessionId, nativeId) {
       if (!awaiting.get(provider)?.has(harnuSessionId)) return []
       if (byRow.has(harnuSessionId) || byNative.get(provider)?.has(nativeId)) return []
@@ -357,6 +390,16 @@ export const releaseAdapterBinding = (harnuSessionId: string): boolean =>
 export const addReleaseSink = (sink: ReleaseSink): (() => void) => router.addReleaseSink(sink)
 export const droppedEarlyEvents = (provider: ProviderId): number =>
   router.droppedEarlyEvents(provider)
+export const bufferedEvents = (provider: ProviderId): number => router.bufferedEvents(provider)
+/** T545 F3: arm the pre-binding buffer for a row, before its adapter's `launch` runs. */
+export const noteAdapterLaunch = (provider: ProviderId, harnuSessionId: string): void =>
+  router.noteLaunch(provider, harnuSessionId as HarnuSessionId)
+/** T545 F5: a resume of this session is about to run: its events are routed at once. */
+export const noteKnownSession = (provider: ProviderId, nativeId: string): void =>
+  router.noteKnown(provider, nativeId)
+/** T545 F3: the launch {@link noteAdapterLaunch} armed the buffer for failed. */
+export const cancelAdapterLaunch = (provider: ProviderId, harnuSessionId: string): void =>
+  router.cancelLaunch(provider, harnuSessionId as HarnuSessionId)
 export const addDropSink = (sink: DropSink): (() => void) => router.addDropSink(sink)
 /** T545 E1: a hook named Harnu's row with its own native id (see {@link AdapterRouter.bindFromHook}). */
 export const bindHookIdentity = (
@@ -375,10 +418,28 @@ export function ingestHook(provider: ProviderId, input: HookInput): RoutedEvent[
   return adapter.foldHook(input).flatMap((ev) => router.route(provider, ev))
 }
 
+/** T545 F5: whether `provider`'s state comes from its hooks, through {@link ingestHook}. */
+export const readsHooks = (provider: ProviderId): boolean => isHookSource(adapterFor(provider))
+
 /** Drop what a provider's hook fold remembers for a native id (its process is gone). */
 export function forgetHook(provider: ProviderId, nativeId: string): void {
   const adapter = adapterFor(provider)
   if (isHookSource(adapter)) adapter.forgetHook(nativeId)
+}
+
+/**
+ * T545 F3: a session's process ended, or its launch failed: let its adapter drop what it holds for it (a
+ * server, a watch, an environment doc not read yet). Not awaited, and a failure is logged, so a PTY's exit never waits on an adapter.
+ */
+export function releaseAdapterSession(
+  provider: ProviderId,
+  ref: SessionRef,
+  why: 'stop' | 'park' | 'archive'
+): void {
+  void (async () => adapterFor(provider).release(ref, why))().catch((err) => {
+    const message = err instanceof Error ? err.message : String(err)
+    console.warn(`[adapter-router] ${provider} release failed: ${message}`)
+  })
 }
 
 /**

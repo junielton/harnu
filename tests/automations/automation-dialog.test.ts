@@ -19,6 +19,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import AutomationDialog from '../../src/renderer/src/components/AutomationDialog.vue'
 import { i18n } from '../../src/renderer/src/i18n'
 import { useAutomationsStore } from '../../src/renderer/src/stores/automations'
+import { useClientsStore } from '../../src/renderer/src/stores/clients'
+import { ALL_OFF_MANIFEST } from '../../src/shared/capability-gates'
 import type { AutomationView } from '../../src/preload'
 
 const t = (key: string, named?: Record<string, unknown>, n?: number): string =>
@@ -481,6 +483,24 @@ describe('a save the automation client refuses (T545 D6)', () => {
     expect(document.body.textContent).toContain(
       t('scheduler.refusal.modelNotRecognized', { client: 'copilot' })
     )
+  })
+
+  it.each([
+    ['codex', 'sandbox', 'ACT_NOT_SUPPORTED', 'headlessNotSupported'],
+    ['codex', 'sandbox', 'CLIENT_CHANGED', 'clientChanged'],
+    ['copilot', 'allowlist', 'ACT_NOT_SUPPORTED', 'actNotSupported']
+  ] as const)('on %s (%s), %s says %s', async (provider, tools, code, key) => {
+    api.automationsSave.mockRejectedValueOnce(new Error(`${code}: no`))
+    const info = {
+      provider,
+      displayName: provider,
+      enabled: true,
+      manifest: { ...ALL_OFF_MANIFEST, provider, headless: true, toolRestriction: tools }
+    }
+    useClientsStore().infos = [info] as never
+    await open([auto({ id: 'ci', provider, mode: 'act' })], (s) => s.openEdit('ci'))
+    await click(q('[data-test="save"]'))
+    expect(document.body.textContent).toContain(t(`scheduler.refusal.${key}`, { client: provider }))
   })
 
   it('names the default client when the automation has none', async () => {

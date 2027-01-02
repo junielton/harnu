@@ -36,6 +36,7 @@
  * module has no electron import of its own and a test can stand a folder in for the board.
  */
 
+import { parseSessionId } from '../../shared/session-id'
 import { repoRoot } from '../data-dir'
 import {
   isCardSubstrate,
@@ -45,7 +46,13 @@ import {
 } from '../roadmap-core'
 import { registerCardSpawn, type Scope } from '../mcp/scope'
 import { noteRunSpawn } from '../automations/tick-sessions'
-import { awaitSessionBoot, spawnedSessionId, type BootedSession } from '../mcp/session-boot'
+import {
+  awaitSessionBoot,
+  spawnedSessionId,
+  whyWithoutVerbs,
+  type NoVerbsWhy,
+  type BootedSession
+} from '../mcp/session-boot'
 import { findStepCard, planStepCard, type CardFile } from './cards'
 import type { StepV4 } from './model'
 import { readMissionRecord } from './record-store'
@@ -374,6 +381,8 @@ export interface BindFailure {
   card?: string
   /** The session that was not attached: more than one path may find it out, and one says it. */
   sessionId?: string
+  /** It was attached, but it runs without its step's verbs ({@link stepVerbsError}). */
+  attached?: boolean
 }
 
 /** One Activity notice, in the shape `notify.push` takes. */
@@ -438,12 +447,16 @@ export async function reportBindFailure(
       ? await stepCardName(folder, missionId, stepId)
       : undefined)
   const subject = card !== undefined ? `Card ${card}` : `Step ${stepId ?? '?'}`
-  console.warn(`[dispatch] ${subject} was not attached to its step: ${reason}`)
+  const attached = failure.attached === true
+  console.warn(
+    `[dispatch] ${subject} ${attached ? 'runs without its verbs' : 'was not attached to its step'}: ${reason}`
+  )
   if (missionId !== undefined && stepId !== undefined) {
     try {
       const logged = await logBindSurprise(folder, missionId, {
         stepId,
         reason,
+        ...(attached ? { attached } : {}),
         ...(card !== undefined ? { card } : {})
       })
       if (!logged.ok) console.warn(`[dispatch] the surprise was not logged: ${logged.error}`)
@@ -454,13 +467,47 @@ export async function reportBindFailure(
   try {
     await notify?.({
       folderPath: folder,
-      title: `${subject}: its session was not attached`,
+      title: attached
+        ? `${subject}: its session runs without Harnu's verbs`
+        : `${subject}: its session was not attached`,
       description: reason,
       kind: 'warning'
     })
   } catch (err) {
     console.warn('[dispatch] the notice was not posted:', err)
   }
+}
+
+/** Per cause: what is so, and what the operator does before restarting the session. */
+const NO_VERBS: Record<NoVerbsWhy, { is: string; first?: string }> = {
+  'switch-off': {
+    is: '"Auto-register in new sessions" is off in Settings → Control server',
+    first: 'turns it on'
+  },
+  'server-off': {
+    is: "Harnu's control server was not running when the session started",
+    first: 'turns it on in Settings → Control server'
+  },
+  'folder-blocked': {
+    is: 'its folder, or one above it, is blocked for agents',
+    first: 'unblocks it in the right-click menu of the folder that is blocked'
+  },
+  'left-out': {
+    is: "the operator's own settings of its client already have an MCP server named harnu, or could not be read",
+    first: 'renames that server or corrects the settings'
+  },
+  unknown: { is: 'Harnu could not give them to its client, or lost its connection to it' }
+}
+
+/**
+ * What the leader is told of a step's session that runs without the step's verbs, or `undefined` when it
+ * has them (review of #759). The session is alive and keeps its step, so nothing is stopped.
+ */
+export function stepVerbsError(syntheticId: string): string | undefined {
+  const why = whyWithoutVerbs(syntheticId)
+  if (why === undefined) return undefined
+  const { is, first } = NO_VERBS[why]
+  return `NO_STEP_VERBS: the session works on the step but has none of Harnu's verbs, so it cannot read the step, log, raise a blocker, claim a criterion or read a message: message_session refuses it. The reason: ${is}. Follow it by its commits and its pull request, and do not start a second one. To give it the verbs, the operator ${first ? `${first} and ` : ''}restarts the session.`
 }
 
 // ---- A verifier is not a card's session ----------------------------------------------------------------
@@ -618,9 +665,11 @@ export async function bindCardSession(
           )
     }
     realId = booted.sessionId
+    // A card names a session as its sidebar row does: by the bare id, whatever its client (T545 F7).
+    const rowId = parseSessionId(realId)?.nativeId ?? realId
     await board.rewrite(slug, (content) =>
       parseCard(content, slug).session === sessionId
-        ? updateFrontmatterFields(content, { session: realId })
+        ? updateFrontmatterFields(content, { session: rowId })
         : null
     )
   }
@@ -752,7 +801,18 @@ export function bindStepSession(folder: string, slug: string, sessionId: string)
   }
   void bindCardSession(folder, slug, sessionId)
     .then(async (res) => {
-      if (!res.ok) await failed(res.error, res)
+      if (!res.ok) return failed(res.error, res)
+      const reason = res.bound ? stepVerbsError(sessionId) : undefined
+      if (!res.bound || reason === undefined) return
+      await reportBindFailure({
+        folder,
+        card: slug,
+        missionId: res.missionId,
+        stepId: res.stepId,
+        sessionId: res.worker.sessionId,
+        reason,
+        attached: true
+      })
     })
     .catch((err) => failed(err instanceof Error ? err.message : String(err)))
     .catch((err) => console.warn(`[dispatch] ${slug} was not attached to its step:`, err))

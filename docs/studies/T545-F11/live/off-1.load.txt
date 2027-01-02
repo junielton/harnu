@@ -1,0 +1,22 @@
+03:52:48 load  3.46 3.97 5.43  codex 2 | Electron:54520:229.7 Electron:54535:117.6 OrbStack:70745:147.8
+03:53:03 load  3.16 3.88 5.37  codex 2 |
+03:53:18 load  2.77 3.75 5.30  codex 2 |
+03:53:33 load  2.31 3.60 5.22  codex 2 |
+03:53:48 load  2.07 3.49 5.15  codex 2 | opendirectoryd:367:68.0 Electron:54520:99.1
+03:54:03 load  2.13 3.43 5.10  codex 2 | opendirectoryd:367:70.1
+03:54:18 load  2.10 3.36 5.04  codex 2 | opendirectoryd:367:70.5
+03:54:33 load  2.20 3.32 5.00  codex 2 | opendirectoryd:367:70.3
+03:54:48 load  2.07 3.24 4.94  codex 2 | opendirectoryd:367:72.5
+03:55:03 load  1.83 3.13 4.87  codex 2 |
+03:55:18 load  2.15 3.14 4.84  codex 2 |
+03:55:33 load  1.75 3.00 4.76  codex 2 |
+03:55:48 load  1.52 2.89 4.69  codex 2 |
+03:56:03 load  1.33 2.78 4.62  codex 2 |
+03:56:18 load  1.38 2.72 4.57  codex 2 |
+03:56:34 load  1.30 2.63 4.50  codex 2 |
+03:56:49 load  2.10 2.75 4.51  codex 2 |
+03:57:04 load  2.08 2.71 4.47  codex 2 |
+03:57:19 load  1.98 2.66 4.42  codex 2 |
+03:57:34 load  1.69 2.56 4.35  codex 2 |
+03:57:49 load  1.75 2.53 4.31  codex 2 |
+03:58:04 load  1.56 2.46 4.25  codex 3 |

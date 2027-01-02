@@ -18,6 +18,57 @@ import { canonicalSessionId } from '../../shared/session-id'
 /** Argument fields that hold one session id. */
 const SESSION_ID_FIELDS = ['sessionId', 'ownerSessionId'] as const
 
+/** The verbs whose `sessionId` is the caller's own. In every other verb it names the session asked about. */
+export const CALLER_SESSION_OPS: ReadonlySet<string> = new Set([
+  'create_session',
+  'create_worktree',
+  'submit_manifest',
+  'notify',
+  'speak',
+  'your_move',
+  'walk_open',
+  'mission_create',
+  'mission_get',
+  'mission_add_milestone',
+  'mission_add_step',
+  'mission_update_step',
+  'mission_add_ac',
+  'mission_link',
+  'mission_log',
+  'mission_set_blocker',
+  'mission_clear_blocker',
+  'mission_set_done_when',
+  'mission_settle_ac',
+  'mission_request_close',
+  'mission_attach',
+  'rebase_stack'
+])
+
+/** The verbs whose `ownerSessionId` says who opens or types. In a listing it is a filter. */
+export const OWNER_SESSION_OPS: ReadonlySet<string> = new Set([
+  'spawn_terminal',
+  'send_terminal',
+  'browser_open'
+])
+
+/**
+ * T545 F5: the arguments of a caller whose credential proves which session it is. Where a verb takes
+ * the caller's own id, it is that one, whatever the call says; the ids of other sessions stay.
+ */
+export function withCallersOwnId(
+  op: string,
+  args: Record<string, unknown>,
+  own: string
+): Record<string, unknown> {
+  if (CALLER_SESSION_OPS.has(op)) return { ...args, sessionId: own }
+  if (op === 'message_session') return { ...args, fromSessionId: own }
+  // Left out, the pane is nobody's, as for any caller.
+  if (OWNER_SESSION_OPS.has(op) && args.ownerSessionId !== undefined) {
+    return { ...args, ownerSessionId: own }
+  }
+  return args
+}
+
 /** `{ kind: 'session', ref }` with `ref` canonical, or the same object when nothing changes. */
 function canonicalLink(link: unknown): unknown {
   if (link === null || typeof link !== 'object' || Array.isArray(link)) return link

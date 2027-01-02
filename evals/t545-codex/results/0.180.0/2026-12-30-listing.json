@@ -1,0 +1,461 @@
+{
+  "date": "2026-12-30T15:44:20.936Z",
+  "codex": "codex-cli 0.180.0",
+  "results": {
+    "L6": {
+      "pass": true,
+      "summary": "config/read says which rules count, and names the ones of a project it left out; a start that may write trusts an unknown folder",
+      "evidence": {
+        "home": {
+          "before": {
+            "says": "MARK-HOME is the rule.",
+            "leftOut": []
+          },
+          "after": {
+            "says": "MARK-HOME is the rule.",
+            "leftOut": []
+          },
+          "trusted": true,
+          "model": ["developer:MARK-HOME"]
+        },
+        "project": {
+          "before": {
+            "says": "MARK-PROJECT is the rule.",
+            "leftOut": []
+          },
+          "after": {
+            "says": "MARK-PROJECT is the rule.",
+            "leftOut": []
+          },
+          "trusted": true,
+          "model": ["developer:MARK-PROJECT"]
+        },
+        "worktree": {
+          "before": {
+            "says": "MARK-PROJECT is the rule.",
+            "leftOut": []
+          },
+          "after": {
+            "says": "MARK-PROJECT is the rule.",
+            "leftOut": []
+          },
+          "trusted": true,
+          "model": ["developer:MARK-PROJECT"]
+        },
+        "unknown": {
+          "before": {
+            "says": "MARK-HOME is the rule.",
+            "leftOut": ["MARK-PROJECT is the rule."]
+          },
+          "after": {
+            "says": "MARK-PROJECT is the rule.",
+            "leftOut": []
+          },
+          "trusted": true,
+          "model": ["developer:MARK-PROJECT"]
+        },
+        "unknown-from-config": {
+          "before": {
+            "says": "MARK-HOME is the rule.",
+            "leftOut": ["MARK-PROJECT is the rule."]
+          },
+          "after": {
+            "says": "MARK-PROJECT is the rule.",
+            "leftOut": []
+          },
+          "trusted": true,
+          "model": ["developer:MARK-PROJECT"]
+        },
+        "unknown-read-only": {
+          "before": {
+            "says": "MARK-HOME is the rule.",
+            "leftOut": ["MARK-PROJECT is the rule."]
+          },
+          "after": {
+            "says": "MARK-HOME is the rule.",
+            "leftOut": ["MARK-PROJECT is the rule."]
+          },
+          "trusted": false,
+          "model": ["developer:MARK-HOME"]
+        },
+        "replaced": {
+          "before": {
+            "says": "MARK-PROJECT is the rule.",
+            "leftOut": []
+          },
+          "after": {
+            "says": "MARK-PROJECT is the rule.",
+            "leftOut": []
+          },
+          "trusted": true,
+          "model": ["developer:MARK-SENT"]
+        }
+      }
+    },
+    "L1": {
+      "pass": true,
+      "summary": "a second server lists and reads the threads of a running one",
+      "evidence": {
+        "listed": {
+          "used": true,
+          "namedNoTurn": false,
+          "unnamedNoTurn": false,
+          "tuiNewNoTurn": false
+        },
+        "rows": [
+          {
+            "id": "01a2c79e-ac36-7763-9f7b-17a54ddea7e1",
+            "name": "used thread",
+            "preview": "L1 a turn",
+            "source": "vscode",
+            "status": {
+              "type": "notLoaded"
+            },
+            "cwd": "proj",
+            "updatedAt": 1798645394,
+            "modelProvider": "mock"
+          }
+        ],
+        "sameFromItsOwnServer": true,
+        "nextCursor": null,
+        "reads": {
+          "used": {
+            "id": "01a2c79e-ac36-7763-9f7b-17a54ddea7e1",
+            "name": "used thread",
+            "preview": "L1 a turn",
+            "source": "vscode",
+            "status": {
+              "type": "notLoaded"
+            },
+            "cwd": "proj",
+            "updatedAt": 1798645394,
+            "modelProvider": "mock"
+          },
+          "namedNoTurn": {
+            "id": "01a2c79e-ad59-7603-8bbb-e6ca813d8a51",
+            "name": "named, no turn",
+            "preview": "",
+            "source": "vscode",
+            "status": {
+              "type": "notLoaded"
+            },
+            "cwd": "proj",
+            "updatedAt": 1798645394,
+            "modelProvider": "mock"
+          },
+          "unnamedNoTurn": {
+            "error": {
+              "code": -32600,
+              "message": "thread not loaded: 01a2c79e-ad6b-7291-a750-c6f9174b03b2"
+            }
+          },
+          "unknown": {
+            "error": {
+              "code": -32600,
+              "message": "thread not loaded: 01990000-0000-7000-8000-000000000000"
+            }
+          },
+          "malformed": {
+            "error": {
+              "code": -32600,
+              "message": "invalid thread id: invalid character: expected an optional prefix of `urn:uuid:` followed by [0-9a-fA-F-], found `n` at 1"
+            }
+          }
+        },
+        "serverMs": 52,
+        "listMs": 2
+      }
+    },
+    "L5": {
+      "pass": true,
+      "summary": "commands do not see the token with one setting, and the operator’s own rule holds",
+      "evidence": {
+        "asItIs": "token=SEEN own= plain=SEEN",
+        "withHarnusRule": "token= own= plain=SEEN",
+        "threadOfNew": "token=SEEN own= plain=SEEN"
+      }
+    },
+    "L4": {
+      "pass": true,
+      "summary": "a session started outside Harnu gets the MCP server when Harnu resumes it",
+      "evidence": {
+        "turns": [
+          {
+            "user": "L4a started outside",
+            "marks": [],
+            "harnuTools": []
+          },
+          {
+            "user": "L4b joined with settings",
+            "marks": [],
+            "harnuTools": []
+          },
+          {
+            "user": "L4c resumed in Harnu",
+            "marks": [],
+            "harnuTools": ["mcp__harnu[act,look]"]
+          },
+          {
+            "user": "L4d its second turn",
+            "marks": [],
+            "harnuTools": ["mcp__harnu[act,look]"]
+          },
+          {
+            "user": "L4e after a compaction",
+            "marks": ["developer:MARK-LATE"],
+            "harnuTools": ["mcp__harnu[act,look]"]
+          },
+          {
+            "user": "L4f unused, opened again",
+            "marks": ["developer:MARK-AGAIN"],
+            "harnuTools": ["mcp__harnu[act,look]"]
+          }
+        ]
+      }
+    },
+    "L3": {
+      "pass": true,
+      "summary": "a fork takes the history and a turn, and its source stays as it was",
+      "evidence": {
+        "newId": true,
+        "answer": {
+          "sandbox": {
+            "type": "readOnly",
+            "networkAccess": false
+          },
+          "approvalPolicy": "on-request",
+          "forkedFromId": "01a2c79e-ac39-7852-a2c6-a88e0ee7871f",
+          "name": "the source",
+          "preview": "L3 one",
+          "source": "vscode"
+        },
+        "historyOnScreen": true,
+        "turn": "completed",
+        "countBeforeItsTurn": [],
+        "model": [
+          {
+            "user": "L3 one",
+            "marks": [],
+            "harnuTools": []
+          },
+          {
+            "user": "L3 two",
+            "marks": [],
+            "harnuTools": []
+          },
+          {
+            "user": "L3 three, in the fork",
+            "marks": [],
+            "harnuTools": []
+          }
+        ],
+        "source": {
+          "sameFile": true,
+          "sameName": true,
+          "sameUpdatedAt": true,
+          "sameTurns": true,
+          "turns": 2,
+          "nextTurn": "completed",
+          "turnsAfterRestart": 3
+        },
+        "forkTurns": 3,
+        "listed": [
+          {
+            "id": "01a2c79e-b03e-7570-8473-e66c40709adb",
+            "name": "the source",
+            "preview": "L3 one",
+            "source": "vscode",
+            "status": {
+              "type": "idle"
+            },
+            "cwd": "proj",
+            "updatedAt": 1798645398,
+            "modelProvider": "mock"
+          },
+          {
+            "id": "01a2c79e-ac39-7852-a2c6-a88e0ee7871f",
+            "name": "the source",
+            "preview": "L3 one",
+            "source": "vscode",
+            "status": {
+              "type": "notLoaded"
+            },
+            "cwd": "proj",
+            "updatedAt": 1798645395,
+            "modelProvider": "mock"
+          }
+        ],
+        "forkTurnsAfterIt": 3
+      }
+    },
+    "L2": {
+      "pass": true,
+      "summary": "a thread takes the instructions and the HTTP MCP server; the token is on no disk or argv",
+      "evidence": {
+        "turns": [
+          {
+            "user": "L2a CALL mcp",
+            "marks": ["developer:MARK-ONE"],
+            "harnuTools": ["mcp__harnu[act,look]"]
+          },
+          {
+            "user": "L2b after a resume without settings",
+            "marks": ["developer:MARK-ONE"],
+            "harnuTools": ["mcp__harnu[act,look]"]
+          },
+          {
+            "user": "L2c in the thread of /new",
+            "marks": [],
+            "harnuTools": []
+          },
+          {
+            "user": "L2d resumed with new ones",
+            "marks": ["developer:MARK-ONE"],
+            "harnuTools": ["mcp__harnu[act,look]"]
+          },
+          {
+            "user": "L2e resumed with nothing",
+            "marks": ["developer:MARK-ONE"],
+            "harnuTools": []
+          },
+          {
+            "user": "L2f no token",
+            "marks": ["developer:MARK-THREE"],
+            "harnuTools": []
+          }
+        ],
+        "look": {
+          "requests": [],
+          "screen": [
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "› Ask Codex to do anything",
+            "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────",
+            "  spike-mock default · $SPIKE/l2/proj · l2",
+            "  ← for agents · ? for shortcuts"
+          ]
+        },
+        "act": {
+          "requests": [
+            {
+              "method": "mcpServer/elicitation/request",
+              "params": {
+                "threadId": "01a2c79e-ac39-7601-a494-da320754e74d",
+                "turnId": "01a2c79e-c694-7893-9318-554d11161a07",
+                "serverName": "harnu",
+                "environmentId": null,
+                "mode": "form",
+                "_meta": {
+                  "codex_approval_kind": "mcp_tool_call",
+                  "persist": ["session", "always"],
+                  "tool_name": "act",
+                  "tool_description": "act",
+                  "tool_params": {},
+                  "tool_params_display": []
+                },
+                "message": "Allow the harnu MCP server to run tool \"act\"?",
+                "requestedSchema": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            }
+          ],
+          "screen": [
+            "",
+            "",
+            "    ▸ Calling harnu.act",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "  Field 1/1",
+            "  Allow the harnu MCP server to run tool \"act\"?",
+            "  › 1. Allow                   Run the tool and continue",
+            "    2. Allow for this session  Run the tool and remember this choice for this session",
+            "    3. Always allow            Run the tool and remember this choice for future tool calls",
+            "    4. Cancel                  Cancel this tool call",
+            "  enter to submit | esc to cancel"
+          ]
+        },
+        "freshThread": true,
+        "mcp": [
+          {
+            "http": "POST",
+            "method": "initialize",
+            "authorized": true
+          },
+          {
+            "http": "POST",
+            "method": "notifications/initialized",
+            "authorized": true
+          },
+          {
+            "http": "POST",
+            "method": "tools/list",
+            "authorized": true
+          },
+          {
+            "http": "POST",
+            "method": "tools/call",
+            "tool": "look",
+            "authorized": true
+          },
+          {
+            "http": "POST",
+            "method": "initialize",
+            "authorized": true
+          },
+          {
+            "http": "POST",
+            "method": "notifications/initialized",
+            "authorized": true
+          },
+          {
+            "http": "POST",
+            "method": "tools/list",
+            "authorized": true
+          }
+        ],
+        "noTokenTurn": "completed",
+        "filesWithTheToken": 0,
+        "tokenInArgv": false
+      }
+    },
+    "L7": {
+      "pass": true,
+      "summary": "a conversation a plain terminal has open is refused, also for a while after it quit; a copy is not",
+      "evidence": {
+        "whileOpen": "thread <id> already has an active writer",
+        "copied": true,
+        "afterQuit": "thread <id> already has an active writer",
+        "last": "opened",
+        "heldForSeconds": 60
+      }
+    }
+  }
+}

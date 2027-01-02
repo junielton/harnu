@@ -115,6 +115,7 @@ import { registerAppLocaleHandlers } from './app-locale'
 import { rowKeyOf } from './adapter-router'
 import { registerAdapterRouter, setAdapterNoticeSink } from './adapter-router-ipc'
 import { addressOfRow } from './detect/task-state-hub'
+import { serverPort } from './server-port'
 import { refreshAllAdapterSessions } from './adapter-sessions'
 import { registerClientsIpc } from './clients-ipc'
 import { registerDialogHandlers } from './dialog'
@@ -130,7 +131,7 @@ import {
   requestFullRescan,
   getFleetFolders
 } from './fleet-model'
-import { gatesForFleetRow } from './session-gates'
+import { armRow, disarmRow, refreshRowGate } from './orchestrator-role'
 import { probeGitMetaBatch } from './git-probe'
 import { registerFolderOpsHandlers } from './folder-ops'
 import { registerExplorerHandlers } from './explorer-ipc'
@@ -232,14 +233,14 @@ import { registerDigestEngine, closeDigestEngine, setDigestNoticeBridge } from '
 import {
   recipientSessionKey,
   registerMessageNoticeIpc,
+  reportMessagesAtQuit,
   setMessageDeliveryBridge
 } from './message-delivery'
 import { bypassQuitConfirm, guardQuit, registerQuitConfirm } from './quit-confirm'
 import {
+  listArmedSessionIds,
   registerOrchestratorGuard,
-  arm as armOrchestrator,
-  disarm as disarmOrchestrator,
-  listArmedSessionIds
+  setUnguardedNotifier
 } from './orchestrator-guard'
 import { registerScreenDetect, closeScreenDetect } from './detect/screen-detect'
 import { registerExtensionsHandlers, closeExtensionsWatcher } from './extensions/extensions-loader'
@@ -1002,6 +1003,8 @@ app.whenReady().then(async () => {
   setMissionHandoffStarter(bridgeStarter(cmdBridge.bridge))
   // Automations P2 S-2: a stalled or parked mission step raises its one Activity notice over this bridge.
   setMissionWatchNotifier((notice) => cmdBridge.bridge.dispatch('notify.push', notice))
+  // T545 stp-13: a new session that its folder starts as Orchestrator and that nothing guards.
+  setUnguardedNotifier((notice) => cmdBridge.bridge.dispatch('notify.push', notice))
   // The digest engine (registered above) posts its "Memory digest failed" notice over this bridge.
   setDigestNoticeBridge(cmdBridge.bridge)
   // T545 D7: a message notice for another client's session is pasted over this bridge.
@@ -1504,13 +1507,8 @@ app.whenReady().then(async () => {
   ipcMain.handle(
     'orchestratorGuard:arm',
     async (_e, { sessionId, folder }: { sessionId: string; folder: string }) => {
-      // T545 D2: the menu hides the toggle for a client Harnu cannot hold to the guard; refuse here too.
-      if (!gatesForFleetRow(sessionId, await getFleetFolders()).orchestratorGuard.on) {
-        throw new Error(
-          'CLIENT_LACKS_CAPABILITY: Harnu cannot hold this client to the orchestrator guard yet'
-        )
-      }
-      await armOrchestrator(sessionId, folder)
+      // T545 D2: the menu hides the toggle for a session Harnu cannot hold to the guard; refuse here too.
+      await armRow(sessionId, folder, await getFleetFolders())
     }
   )
   // T344 AC-4: an explicit renderer-driven disarm is always the operator's own
@@ -1519,10 +1517,15 @@ app.whenReady().then(async () => {
   // the way a `'sessionEnd'` hook leaves it (see `orchestrator-guard.ts`'s
   // `shouldDisarmEntry`).
   ipcMain.handle('orchestratorGuard:disarm', async (_e, sessionId: string) => {
-    await disarmOrchestrator(sessionId, 'demote')
+    await disarmRow(sessionId, await getFleetFolders())
   })
   ipcMain.handle('orchestratorGuard:list', async () => {
+    // By address: the window finds the row of each, which can change while the address does not.
     return listArmedSessionIds()
+  })
+  // T545 F6: the session menu opens. A client that tells nobody when its gate changes is asked now.
+  ipcMain.handle('orchestratorGuard:refresh', async (_e, sessionId: string) => {
+    await refreshRowGate(sessionId, await getFleetFolders())
   })
 
   // BUG-54 (D8): the last-shutdown record (sessions still `working` at the
@@ -1575,6 +1578,11 @@ const shutdownTransaction = createShutdown({
       .map(([rowKey]) => addressOfRow(rowKey)),
   cleanupHost: () => quitPtys(),
   steps: [
+    // T545 F3: SIGKILL to every agent server's process group, with no grace. The steps start in the same tick as
+    // `before-quit`, so it goes out before anything is waited for.
+    () => serverPort().stopAllNow(),
+    // T545 F10: the window still runs, so Activity gets the messages between sessions that never went.
+    () => reportMessagesAtQuit(),
     // BUG-54 (D7): record the sessions that were still `working` at this instant as the new `lastShutdown` set. The
     // ledger is the only component present here, so it is the only place that can tell "interrupted by THIS quit"
     // from a transcript's dirty tail 71 hours old. Best-effort: a hard crash records nothing, and the safe fallback

@@ -690,7 +690,7 @@ its "Make changes" option in the danger triple instead — see "Automations
 (takeover)" § "The one red `SegmentedControl` selection in the app" below.
 Optional tri-state (`allowDefault` → neutral "Default/Inherit" pill that maps
 to _unset_; `inheritedValue` → the inherited option gets an accent only on the
-border, `--text-2`). Sizes `md` (28px, `0 10px`) / `sm` (26px, `0 9px`). **Disabled** (`disabled`):
+border, `--text-2`; one that is `danger` with `markInherited` gets `border-red` + `text-red` there, T545 F8). Sizes `md` (28px, `0 10px`) / `sm` (26px, `0 9px`). **Disabled** (`disabled`):
 `opacity 0.4` + `cursor-not-allowed`, non-interactive — same treatment as
 `ToggleSwitch`. **HTML selects are forbidden
 in production UI** when the options fit in buttons — they look out of place
@@ -2574,8 +2574,16 @@ row: the hover preview is their only home. See [Session name](#session-name) for
 **Client icon (T545 D4).** A session that runs on a client other than Claude Code (Copilot CLI)
 draws lucide `bot` 12px, `--text-4` (`--text-2` when selected), stroke 1.6, in the trailing 14px icon
 slot, with the `title` and `aria-label` "{client} · Experimental" ("Copilot CLI · Experimental"). The
-slot otherwise holds the orchestrator crown, which such a row never gets. A generic glyph, never a
+slot otherwise holds the orchestrator crown. A promoted session of such a client (Codex CLI, T545 F6) shows
+the crown instead of the icon, titled with the crown's own text and then "{client} · Experimental": the role is what changes how
+the session behaves. A generic glyph, never a
 vendor logo. Claude Code rows are unchanged.
+
+**Session warning (T545 stp-10).** While a session runs with less control than Harnu gave it, the same
+slot shows `triangle-alert` 12px `--warning`, stroke 1.6, in place of the client icon or the crown. Its `title` and
+`aria-label` are the client icon's text, then the sentences of the Session warning line (hover card, below): "Codex CLI · Experimental · A model answers this session's requests,
+not you." On a promoted session they follow the crown's text, so the role is still named. It never moves the title, never blinks and needs no click: the dot still says what the session
+does. It goes when the session is back to what Harnu gave it.
 
 Subagent and teammate disclosure moves to their **trailing count chips** (hover-only, as today),
 which sit left of the mission chip together with the StopFailure badge; the old leading 12px toggle
@@ -2726,8 +2734,8 @@ Add folder row. Each dock section is an island with its own 1px `--border` outli
 - **Open body:** content-sized, at most `min(380px, 45vh)`, scrolls inside; the head stays put. The
   folder list keeps at least `min(160px, 40vh)`.
 - **Approval rows stack at every width:** the command takes its own line(s), and Allow and Deny sit
-  **under** it, never beside it. The command is shown **whole** (see "Needs you rows"), so no width
-  of the sidebar can hide what is being approved.
+  **under** it, never beside it. Allow is offered only once the whole call is visible (see "Needs you
+  rows"), so no width of the sidebar can hide what is being approved.
 - **Needs you** lists parked MCP confirms, then the Copilot and Antigravity approval rows (T545
   stp-18), then sessions waiting for input. Confirms lead because they fail closed; approvals come
   next because they expire in seconds. Its count and age include all three. It never opens itself.
@@ -7479,6 +7487,12 @@ Turning it off **disarms** the guard and restarts again to drop the contract.
 Closing an armed session disarms it automatically (`SessionEnd` → the guard's
 boot-time observer) — a stale id never lingers across a restart.
 
+**A list Harnu cannot read** (`armed.json` is there but damaged or unreadable, T545 stp-13): nothing is written over
+it, so no other orchestrator is lost. Either click is refused with a danger toast, `orchestrator.unreadable` and
+`orchestrator.unreadableBody` with the file and the reason; the session is not restarted. A new session in a folder
+with "New sessions start as Orchestrator" on starts as an ordinary one, and a warning in Activity says that nothing
+guards it (`orchestrator.notice.unguardedTitle` / `unguardedDescription`).
+
 **Hint and tooltip** (T4): the row shows a one-line hint after its label (`orchestrator.disclosureShort`, at most
 60 characters, `--text-3`, 10.5px), and the full role statement (`orchestrator.disclosure`: this session becomes the
 repo's coordinator; it plans, delegates and reviews, but guard rails block it from editing product code or
@@ -9332,6 +9346,13 @@ content, the card was widened to `min(92vw, 940px)`.
     shows one more `SettingHint` line under the version one, "Not yet checked on this system. It may
     not work here.", in `--warning` (`text-warning`), whether the client is on or off. No new token,
     no action.
+    A client whose adapter names this platform as one it cannot run on yet (BUG-43: Codex on Windows)
+    shows one `SettingHint` line under its name instead of the version, "{client} does not run on
+    {system} yet.", in `--warning` (`text-warning`). Its switch is off and disabled (the
+    `ToggleSwitch`'s own disabled look), also when the operator turned the client on earlier: the
+    saved choice stays in the file and counts again once the client runs there. Nothing asks for a
+    restart, no install command shows, since Harnu does not look for the CLI there, and the client has no
+    column in the capability table. No new token.
     An experimental client's row ends with a `ToggleSwitch` (`aria-label` "Use {client}"); Claude
     Code's row has none (always on). Turning one on or off writes `experimentalClients` in Harnu's
     `settings.json` and shows, under the list, a `SettingHint` "Applies after you restart Harnu."
@@ -9347,6 +9368,10 @@ content, the card was widened to `min(92vw, 940px)`.
     why instead, in `--warning`, and never promises a rewrite: Harnu is still checking that its hook
     runs; the check failed; or Harnu will not write its entry (a `%` or `"` in the script's path, or
     no usable path to Windows PowerShell). Each ends by saying approvals stay in the client.
+  - **A hook the operator trusts** (T545 F6, Codex): a client that runs Harnu's hook only once the
+    operator trusted it shows, while it is on, one `SettingHint` line in the same place that says how:
+    where to type `/hooks`, what to select and which key trusts it. Always `--text-3`: Harnu does not
+    know the trust of a session that does not run. No new token, no action.
   - **Unmanaged CLIs**: while "Show other agent CLIs as Unmanaged" is on, a second list names the CLIs
     the terminal-only tier recognizes, each with the Unmanaged badge, no action.
   - **What each client can do** (`ClientMatrix.vue`): a table with the GitHub API pane's table style
@@ -9356,7 +9381,8 @@ content, the card was widened to `min(92vw, 940px)`.
     agent verbs, Sessions started elsewhere), one column per client. An "on" cell is a lucide `check`
     12px in `--green` (with an `aria-label` "Available"); an "off" cell is the feature's fallback in
     `--text-3` ("Hidden", "Unknown", "Refused", "In the client", "Not delivered", "Not registered",
-    "Own sessions only", "Never parked", "No children"). Every cell is read from the client's
+    "Own sessions only", "Never parked", "No children", and "Once its hook is trusted" for the
+    Orchestrator guard of a client whose sessions Harnu can hold only then, T545 F6). Every cell is read from the client's
     manifest, never written by hand, so the table cannot disagree with what the app does.
 - **General:** the remaining settings (Interface — UI language + scale —,
   Terminal, Editor, Integrations — Session state hooks/statusLine/OS notifications/Sound —,
@@ -9527,6 +9553,15 @@ With one, the tab is **Claude config** and exactly as above.
 - **Out of range** (`withinTestedRange` false): the pane is read-only, with a `--text-3` 12px line
   above the groups, "{client} {version}, tested up to {max}. Read only until Harnu is updated." Every
   control is shown but disabled, and the Save bar never appears.
+- **Never written** (the descriptor has a `readOnlyKey`; Codex CLI, T545 F8): the same line holds the
+  reason instead, whatever the version is, and the scope note says "Shows {client}'s user settings"
+  and that a key not listed is not shown. There is no raw block: such a client reads its own file,
+  and only the listed values reach the window. A file it cannot load shows
+  `clientConfig.cannotLoad` in the error box.
+- **A key that another key sets aside** (`ConfigKeyDef.notUsedWith`; Codex's sandbox keys while
+  `default_permissions` is set, T545 F8): the row stays, its control shows no value, and the line under
+  the hint reads "Not used: {key} is set, and counts instead." (`clientConfig.notUsed`, `--text-3`
+  10.5px) in place of Set / Default. The page never shows a value that is not in effect.
 
 ### Claude Boot (Startup)
 
@@ -9623,6 +9658,16 @@ MCP · Session · Advanced · **Danger zone**. Controls, **only existing tokens*
 - **Danger zone:** eyebrow + label in `--text-red`, hint in `--text-warning`; the
   active `On` button becomes `border-red` + `text-red`. Covers
   `--dangerously-skip-permissions`.
+- **A choice that takes the limits away** (`LaunchOption.riskKey`; Codex's Bypass posture, T545 F8): while
+  it is effective, chosen here **or inherited**, a **risk line** stands under the control:
+  `triangle-alert` 13px and one sentence in `--text-warning` 11px that names the choice and says what the
+  client then does (`LaunchChoiceLine.vue`). An inherited one also has its pill in `border-red` + `text-red`
+  with no fill (`SegmentedControl` option `markInherited`): the red says what it is, the missing fill that
+  it was not chosen here. The New session dialog shows the same line while Advanced is closed. While the row is not shown (its client was not probed yet), the line stands under the form's intro.
+- **A choice with something to know** (`LaunchOption.noteKey`; Codex's Read only posture, T545 F8): in the
+  same places and under the same conditions, one sentence in `--text-3` 11px, no icon, no colour on the
+  pill: a fact, not a warning. For Read only it is the read-only line of the session's hover card
+  (`sessionLimits.readOnlyRules`).
 - **Escape hatch (`extraArgs`):** free mono input; a `--text-warning` warning +
   `triangle-alert` icon lists flags that will be **ignored** (the session-breaking
   denylist — `--resume`, `--print`, `--session-id`, … — blocked in the main process by
@@ -10116,8 +10161,15 @@ menu** below it. With one enabled client the row is absent and the dialog is exa
 - **Advanced — launch options** follows the chosen client. For Claude Code it is the `ClaudeBootForm`
   as today. For another client it is `ClientLaunchForm` (`scope="session"`) with that client's
   catalog, inheriting its saved global ⊕ folder values (T545 D5): for Copilot CLI, Model, Effort,
-  Posture (Ask, Plan, Bypass), its context, tools and advanced options, and Extra arguments. No
+  Posture (Ask, Plan, Bypass), its context, tools and advanced options, and Extra arguments. For Codex
+  CLI, Model, Effort, Posture (Ask, Read only, Bypass) and Normal screen, and no Extra arguments: its
+  terminal takes no other option in a session Harnu started (T545 F8). No
   Claude-only row (Chrome, IDE, Provider) is offered. The values travel one-shot, not persisted.
+- **Risk line and note** (T545 F8): while the session would start with a choice that takes the client's limits away
+  (`LaunchOption.riskKey`), or with one there is something to know about (`noteKey`), saved or chosen, the
+  line of the launch form (see "Claude Boot") stands
+  under the intro line, so it is read without opening Advanced. With Advanced open only the form's own is
+  shown, next to its control.
 - **Start session** starts the chosen client and remembers it as the folder's last-used client.
 
 ### Client menu
@@ -10142,8 +10194,13 @@ entry is left out.
    `padding 2px 6px`, truncated) and a `copy` icon button (12px, `title`/`aria-label` "Copy install
    command"). Harnu never runs the install itself.
 3. **Unmanaged** — only while Settings → General → "Show other agent CLIs as Unmanaged" is on: the
-   CLIs the terminal-only tier recognizes (Codex, Aider), each with the Unmanaged badge. Informational,
-   no action.
+   CLIs the terminal-only tier recognizes (Codex, Aider), each with the Unmanaged badge, less those
+   that are on as clients. Informational, no action.
+
+A client that does not run on this system yet (BUG-43) is in none of these groups. It closes the client
+part of the menu as a row with no header, under the menu separator when a group or a client still being checked
+is above it, so it does not read as the last of that group: its name, its Experimental badge, and under them the sentence of
+its Settings row (10.5px `--text-4`). No action.
 
 Esc or a click outside closes it. The menu runs nothing itself; the dialog that opens it asks main
 for a version check of every client not known to be installed (`clients:probe`), so a client
@@ -10567,6 +10624,45 @@ outside the tested range gets one line under the client limits line, with its si
 (`--text-3`, `11px`, `margin-bottom: 6px`), reading **{client} {version}, tested up to {max}**
 (`sessionLimits.untested`). Never for Claude Code. No icon, no warning colour, no new token.
 
+**Session warning line (T545 stp-10).** One line per warning, right after the untested version line, with
+its size (`11px`, `margin-bottom: 6px`) in `--warning`. Full sentences, with a period, no icon (the row has
+it), no new token:
+
+- **A model answers this session's requests, not you.** (`sessionLimits.modelAnswers`): the client says a
+  model reviews what it asks.
+- **A model may have answered this session's requests, not you.** (`sessionLimits.modelMayHaveAnswered`):
+  Harnu could not see who did, or a turn a model reviewed is over that began before Harnu's setting was
+  there. It names no length of time, because it can go on. Not beside the first one.
+- **No model could answer this session's requests, so you answer them from its next turn on.**
+  (`sessionLimits.autoModeFailed`): an agent started the session, a model was to answer in it (Auto mode line,
+  below), and it could not.
+- **No model can answer this session's requests, so you answer them.** (`sessionLimits.noReviewer`): in place of
+  the line above when Codex said so as the session started. The operator answers from the first request on.
+- **Harnu lost its connection to this session and no longer sees its requests.**
+  (`sessionLimits.requestsUnseen`): Harnu gave up connecting again; the client's terminal may go on.
+- **Started read-only, but this conversation can write files.** (`sessionLimits.readOnlyCanWrite`): a
+  session started read-only is in a conversation whose sandbox is not.
+- **Started read-only, but it may have written files before Harnu could limit it.**
+  (`sessionLimits.readOnlyMayHaveWritten`): something ran, or may have run, in a conversation of its terminal
+  before Harnu's setting was there. It stays until the terminal opens another conversation. Not beside "can
+  write files".
+- **Started read-only, but Harnu can no longer limit it: it may have written files, and the next conversation
+  there can too.** (`sessionLimits.readOnlyNotLimited`): in place of the line above once Harnu gave up
+  connecting again. Harnu no longer hears of another conversation then, so it stays until the session is opened
+  again. Not beside "can write files".
+
+**Read-only line (T545 stp-10).** After the warnings, same size, in `--text-3`: a fact, so the row shows no
+triangle for it. **Read-only, but a saved "don't ask again" answer still lets its command run outside that
+limit.** (`sessionLimits.readOnlyRules`), for a session that says it was started read-only. Not beside
+"can write files", which says more, nor after Harnu gave up connecting: nothing limits its next conversation. A form that offers read-only for such a client shows the same sentence.
+
+**Auto mode line (T545 stp-11).** In the same place, size and colour as the read-only line (`--text-3`, `11px`,
+`margin-bottom: 6px`), for a session Harnu started for an agent, in which a model is meant to answer: **A model answers this
+session's requests. A saved "don't ask again" answer still lets its command run outside the folder, without
+asking.** (`sessionLimits.autoMode`). Expected there, so a fact: the row shows no triangle for it. Not beside
+"Harnu lost its connection", as Harnu no longer sees who answers. Where the operator did not expect a model, the
+warning above says so. No icon, no new token.
+
 ### Folder preview (hover card)
 
 `FolderPreview.vue` — **mirrors** `SessionPreview` under the interactive contract §3.9:
@@ -10713,30 +10809,137 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
 
 #### Needs you rows
 
-- **Approval row (`ApprovalRow`, T545 stp-18):** a tool call a **Copilot or Antigravity** session's
-  hook holds for the operator. Claude Code sessions never get one: Harnu does not answer Claude's
+- **Approval row (`ApprovalRow`, T545 stp-18 and F2):** a tool call held for the operator. There are two
+  kinds, drawn the same: a **hook row**, held by a **Copilot or Antigravity** session's hook, and an
+  **event row**, a request a client raised over its own connection and holds itself. Claude Code sessions never get one: Harnu does not answer Claude's
   permission prompts, which are asked in Claude's own UI. Amber dot `bg-warning` (7px, centred on the
   first text line: `margin-top: 5px`) beside one column that holds, top to bottom (`gap: 6px`):
   1. the **tool call** (`shell(rm -rf build)`: a technical string, **untranslated**, mono `12.5px` /
-     `1.4`, `--text`), **whole**: it wraps (`white-space: pre-wrap`, `overflow-wrap: anywhere`) between
+     `1.4`, `--text`): it wraps (`white-space: pre-wrap`, `overflow-wrap: anywhere`) between
      words (each word its own `inline-block`, so a line never breaks after a flag's hyphens; only a
-     word wider than the row is split) and is never clamped, truncated or ellipsised, since this is
-     what the operator approves. It is rebuilt from the wire's full tool input with the same function
-     the main process summarises with: a shell tool shows its command, a file tool its path, any
-     other tool its first argument;
+     word wider than the row is split) and is never clamped, truncated or ellipsised. It is rebuilt
+     from the wire's full tool input with the same function the main process summarises with: a shell
+     tool shows its command (Antigravity's `run_command` its `CommandLine`), a file tool its path,
+     Codex's file change the files it names (`apply_patch(add /work/a.ts, delete /work/b.ts)`, never their
+     text), its permission request what it asks for (`request_permissions(network, fileSystem)`), any other
+     tool its first argument;
   2. `<client> · <folder alias> · <session summary>` (`--text-4` `11px` / `1.4`, `line-clamp-2`), 2px
      under the call. `<client>` is the client's display name (`Copilot CLI`, `Antigravity`);
-  3. **Allow** and **Deny**, left-aligned with the text, wrapping if the column is too narrow for both.
-     Each carries an `aria-label` naming the call and the folder.
+  3. **the folder** the call runs in (`--text-3` `11px` / `1.4`, `overflow-wrap: anywhere`, never clamped),
+     only for a client that also says which folder its session runs in (Codex): "Folder: /work/example-web".
+     Another folder than the session's reads "Folder: /etc (not this session's)" in `--warning`, and a call that
+     names none "Codex CLI did not say which folder this runs in.", also `--warning`. This is the one place
+     that names it, open or closed: the full call does not repeat it. A call that has no folder of its own
+     (a file change) has no such line;
+  4. **the access it asks for** beyond its session's, only when it asks for some (Codex, BUG-37): one line
+     each, `--warning` `11px` / `1.4`, `overflow-wrap: anywhere`, 1px apart, never clamped: "Also asks for
+     network access", "Also asks to read /etc", "Also asks to write to /work/out", "Blocks reading /work/*.key".
+     A path shows where its links lead, as far as Harnu could follow them when the row came. The lines are the same open or closed, and such a call is always
+     **part** (below). When the access could not be read in full, one sentence takes their place: "Harnu can't
+     read all of the access this asks for, so it offers no Allow. Answer it in Codex CLI's own terminal." Show
+     full call and Deny stay, and no Allow comes after opening. It also takes the place of the unreadable
+     note, so a row never has both. A permission request has the lines too: its call only names the kinds of
+     access, and its full call shows a path as the client sent it, not where it leads;
+  5. **the sandbox line**, on a command whose Allow may run it without the client's sandbox (Codex, BUG-37;
+     `--text-3` `11px` / `1.4`): "If you allow it, it may run without Codex CLI's sandbox." Codex does not say
+     which command will, so the words say "may", the tone stays neutral, and the line changes nothing else:
+     Allow comes when it came before. It is left out where Harnu knows the command stays in the sandbox (it
+     asks for more access, item 4), on a row with no Allow, and on a file change or a permission request;
+  6. **the turn line**, on a permission request that has an Allow (Codex; `--text-3` `11px` / `1.4`): "If you
+     allow it, Codex CLI has this access until the end of the turn." Its Allow looks like the one of a single
+     command, and is not. It shows open and closed;
+  7. **the client's reason**, when it gives one (`--text-3` `11px` / `1.4`, wraps): "Codex CLI says: needs
+     the network". The words are the client's, so they are always named as its own and never stand for the call;
+  8. **the full call**, only once opened (below);
+  9. the **actions** (`gap: 6px`): **Allow** and **Deny** (a row that is partial reads Show full call,
+     **Deny**, **Allow**: see below), left-aligned with the text, wrapping if the column is too narrow. Each carries an `aria-label` naming the call and the folder. An event row
+     shows only what its client offers: both, one of them, or neither; with neither, only the body acts.
 
   Clicking the **body** (the two text blocks) opens the session's tab (inspection).
 
-- **Short window:** an approval waits **3.5 s** for an answer (the shared Inbox window), well inside
+- **Allow appears only once the whole call is visible.** The main process decides this once per
+  request, in the pure core (`callView`), for hook rows and event rows alike, and sends it on the wire:
+  - **whole** — the line above shows everything that counts. **Allow** and **Deny** at once.
+    A client that names its session's folder has the call's own folder on the folder line, so that argument
+    counts as shown when the two are the same (links resolved) and absolute, and only then.
+  - **part** — some argument is not on the line (a second argument, a hidden empty one, another folder than
+    the session's), the call has a character the row writes out (below), it asks for more access, or it is a Codex file change or
+    permission request, whose line only names what is inside, whatever the arguments are. The actions are
+    **Show full call** and **Deny**; no Allow exists, so none can be focused or reached by keyboard.
+    Opening lists **every** argument (but the folder, which has its line), by name, with its whole value, inside the row (between the
+    lines above and the actions), and only then does Allow appear (still only if the client takes it).
+    Opening answers nothing and does not open the session's tab.
+  - **unreadable** — the arguments could not be read (not an object) or the request names no tool. The
+    line shows the tool name, or "Unknown call" without one, with a note under the context line
+    (`--text-3` `11px`): "Harnu can't read this call, so it offers no Allow." No Allow, no Show full
+    call; Deny only. The main process refuses an allow on such a row too.
+
+  **Arguments that change nothing about what runs** do not count, so a row can be whole with them
+  present. The list is short, explicit, per client and tool, and each entry has recorded evidence;
+  anything not on it counts, and an argument that changes where or how the call runs (`Cwd`) is never
+  on it. Today: Antigravity `run_command` — `WaitMsBeforeAsync`, `toolSummary` (the `agy` 1.5.30 call
+  in `docs/studies/T545-E/agy-1.5.30/hooks/baseline.PreToolUse.json`). The full view lists them too.
+
+- **A partial row reads toggle, Deny, Allow** (keyboard order too); a whole row keeps Allow, Deny.
+  Why: **Allow never takes Deny's place.** A partial row already shows Deny beside Show full call, so
+  Allow must come after it. With Allow first, opening put Allow exactly on Deny's box, and a click
+  meant to deny allowed the call. Deny usually keeps its box. Where the column is very
+  narrow and opening brings up the scrollbar, Deny can wrap up one line; its old spot is then empty,
+  never Allow.
+- **Full call anatomy:** a `<dl>`, `gap: 6px`; each argument is its name (`--text-4` mono `11px`) over
+  its value (`--text` mono `12px` / `1.4`, `pre-wrap`, `overflow-wrap: anywhere`), 1px apart. An empty
+  value reads "empty" (`--text-4`, italic). Nothing is clamped and the list has no scroll of its own:
+  the section body scrolls.
+- **Show full call never moves an answer under the pointer.** The button stays in the actions as
+  **Hide full call** (`aria-expanded`), neutral `bg-surface-2` / `--text`, the size of Allow. Both
+  labels share one grid cell, so its width and height are the same in both states. It is first in the
+  actions, which wrap **upward** (`flex-wrap: wrap-reverse`), so it stays on the bottom line at the left.
+  A capped section scrolls by the height the row gained, so the button keeps its place on screen. The
+  second click of a double click does nothing (`event.detail > 1`).
+- **One gesture answers one row.** An answered row leaves at once and the next one takes its place under
+  the pointer, so Allow and Deny ignore every click of a double click but the first (`event.detail > 1`),
+  also when the first one was somewhere else. A key press (`detail` 0) always answers.
+- **Hidden characters are written out.** In everything the client sent (the call, the folder, the reason,
+  the session's name, each argument's name and value, the `aria-label`s) these characters are written as an
+  escape in the text's own style, `sh ./\u{202E}txt.cod`: control and format characters, line and paragraph
+  separators, fillers and joiners, every space but the plain one, the object replacement character, and
+  private-use and unassigned characters (so a font's own icons, too). Newlines and tabs stay as they are, but
+  for the three places below, and so does what people write: accents, right-to-left letters, and an emoji with
+  the joiners that belong to it.
+  A call that has such a character anywhere (its reason included, the session's name not) is **part**: Show
+  full call comes first. One place decides both (`src/shared/visible-text.ts`), for every client.
+  **A path within a line** (the folder line, the access lines, and the name of an argument in the full call,
+  which for a file change is the file) also has its newlines, tabs, repeated spaces and a space at either end
+  written out: `/work/a\u{A}b`, `/work/a\u{20}`. Drawn as they are, a newline in a path could pass for one more
+  access line, and a space at the end is not seen at all. This alone does not make a call part.
+  **What this does not do:** it goes by the kind of character, not by what a font draws, so a letter the font
+  has no picture for can still look blank; look-alike letters are not marked; and text around right-to-left
+  letters can be drawn in another order than it runs.
+- **Line endings of a file's text.** In the opened row, a text whose every line ends in CRLF is drawn with
+  plain newlines under one note, "Windows line endings (CRLF)" (`--text-4` `11px`, between the name and the
+  value). With mixed endings there is no note and each carriage return is written out, as is one that is not
+  part of a CRLF. So an edit that changes only the endings reads differently on its two sides. Only for the
+  text of a file: the other arguments of a tool that shows its path (`edit`, `create`), and the changes of
+  Codex's `apply_patch`, where the lines a diff adds of its own (`@@ … @@`, "\ No newline at end of file") do
+  not count. A command always has its carriage returns written out. The note changes nothing about when
+  Allow appears.
+
+- **Short window (hook rows only):** a hook row waits **3.5 s** for an answer (the shared Inbox window), well inside
   each client's own hook limit. With no answer in time, or on any error, Harnu answers nothing and the
   client asks in its own prompt. The row leaves on Allow, Deny, the timeout and the session's end
   alike; a click on a row that already left answers nothing and shows the info toast "That request
   already timed out. The client asked in its own prompt." The dock is the **fast path while you are
   watching**, not a respond-whenever queue.
+- **No window (event rows):** an event row has no time limit. It waits until the operator answers it, the
+  client settles it, or the session ends. Harnu never answers it on its own. If the client reuses the
+  request's id for a different call, the old row leaves and a new row shows the new call.
+- **A click that answers nothing** shows one info toast that says why. A hook row has only the "already
+  timed out" text above. An event row has:
+  - answered in the client first: "That request was already answered in the client."
+  - an answer the client does not offer: "Harnu can't give that answer here. Answer it in the client."
+    The row comes back.
+  - the answer could not be sent: "Harnu couldn't send your answer. Answer it in the client."
+  - the row already closed: "That request is closed. The client settled it, or the session ended."
 - **Question row (`NeedsYouQuestionRow`, BUG-2):** one per needs-input session (a held approval wins,
   so a session is never both). The whole row is one `<button>` (padding
   `10px 16px`, gap 10px, hover `--surface-2`): a 7px amber dot, then one column
@@ -10757,7 +10960,8 @@ the order toggle have nothing to act on. What the dock inherits is the row anato
 A parked confirm (`McpConfirmRow`) shows the request to approve a control-server mutation.
 Its collapsed prompt line uses a two-line clamp and a 7px amber dot aligned to the first
 line. Expanding it shows the full disclosure and the Allow and Deny buttons. Unanswered
-confirms deny automatically when their deadline expires.
+confirms deny automatically when their deadline expires. Allow and Deny ignore every click of a double
+click but the first (`event.detail > 1`), as on an approval row: one gesture answers one row.
 
 - **Mandatory disclosure (requirement B2).** Approving an action you **can't
   see** isn't control. The row **must** disclose, before the buttons, the
@@ -10923,8 +11127,8 @@ another group or in another folder moves nothing. A tab's X never makes its grou
 a keyboard that went with its tab goes to what the active group shows (the group itself when that is another
 session), never to nothing. Its chips sit in a clipping row,
 so a longer model name or a new chip never pushes anything on the right, and **a chip is shown whole or not at
-all**: when the row runs out of room, chips go in `FOOTER_DROP_ORDER` (lines, branch, effort, cost, the stale
-reason, context, the provider and orchestrator badges, the near-compact warning, the model last) and come back,
+all**: when the row runs out of room, chips go in `FOOTER_DROP_ORDER` (lines, branch, effort, cost, tokens, the
+stale reason, context, the provider and orchestrator badges, the near-compact warning, the model last) and come back,
 in reverse, when there is room again. The right side (`shrink-0`, gap 2px)
 is **icons with tooltips**, in this order (pinned by `tests/status-footer-focus.test.ts`): **Fleet, Claude status, memory, Automations,
 Cleanup, GitHub, Usage, Activity** — the Activity bell in the corner. Each is a 24×20 button (`h-5 w-6`,
@@ -10970,10 +11174,17 @@ the data is `null`, the bar never flashes empty. Order:
 | ------- | ------------- | --------------------------------------------------------- | ----------------------------- |
 | model   | `cpu`         | `text-text-2`                                             | there's a session + telemetry |
 | context | `gauge`       | `text-text-2` <80 · `text-warning` 80–95 · `text-red` ≥95 | omitted if `null`             |
+| tokens  | `coins`       | `text-text-2`                                             | omitted if `null` or 0        |
 | branch  | `git-branch`  | `text-text-2` (mono)                                      | omitted if empty              |
 | effort  | `zap`         | `text-text-2`                                             | omitted if `null`             |
 | cost    | `dollar-sign` | `text-text-2`                                             | omitted if `null`             |
 | lines   | `±` (text)    | `text-text-2`                                             | omitted if both 0             |
+
+**Tokens of the turn (T545 F5).** What the running turn has used so far, or the last one until the next starts:
+`12K` (`fmtTok`, the dashboard's compact form), tooltip and `aria-label` "Tokens of the latest turn: 12,345"
+(`footer.a11yTokens`, the whole number). Only a client that reports a running count through its adapter sends it
+(Codex CLI); Claude's status line has no such number, so a Claude session shows no chip. A session of another client
+never borrows a Claude session's chips through the `cwd` fallback above.
 
 Footer tone: the footer is a **HUD** and reads brighter than the sidebar's chips
 on purpose — every chip stays at the legible `text-text-2` tone (the same as
@@ -15022,6 +15233,7 @@ or after a push that landed while it was in flight, never overwrites the newer s
 | Body                      | Scrolls. Padding 18 / 18 / 12. Gap between sections 28 (main), 16 (details)                                                                                                   |
 | Body scrollbar            | Never narrows the content: the content is W − 36 wide (`100cqw`), and a classic scrollbar (15) sits in the 18 right margin, so overlay and classic scrollbars give one layout |
 | Bottom caption            | 30 high, padding 0 18, `radio` 12, 11 / 16 `--color-text-3`, one line, ellipsis (the tooltip has it all): `automations.caption`                                               |
+| Client note (T545 F9)     | Above the bottom caption, one per client no automation can run on. Padding 0 18 6, `info` 12, gap 6, 11 / 16 `--color-text-3`, wraps: `automations.clientNote`                |
 | Section header            | 24 high, gap 8: icon 14 · name · count · definition (caption) · spacer · control                                                                                              |
 | Section header to content | 10                                                                                                                                                                            |
 
@@ -15035,6 +15247,14 @@ never `h-full` (the view sits below the shell's 40 px header; `h-full` asks for 
 many). **The bottom caption is a caption, not a bar**: no background, no top border. The window has
 exactly one bar at its bottom, and it belongs to the status footer (BUG-120); an element that ends
 where the footer begins never carries both a top border and the footer's background.
+
+**A client no automation can run on (T545 F9).** The dialog has no client choice, so the main screen says
+why one that is on is not offered: "Codex CLI can’t run automations. It has no exact list of read-only
+tools, and automations that make changes run on Claude Code only." (`data-dsqa-part=client-note`). It shows,
+on the first-use screen too, for each enabled client that has a sandbox instead of an exact tool allowlist
+(`toolRestriction: 'sandbox'`), never for a disabled client, one Harnu has not checked yet, or one whose
+allowlist the check could not read. It is a caption, not a warning: nothing is wrong
+and there is nothing to do, so it has no colour, button or dismiss.
 
 **Order of the main screen:** Needs you → Automations. Each section shows only when it has
 something (no header with nothing under it), and is a named region (`aria-label` = its name).

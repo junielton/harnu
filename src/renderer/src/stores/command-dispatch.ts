@@ -195,7 +195,9 @@ export function buildDispatchActions(): CommandRouterActions {
           return { parked: true, sessionId: key }
         })
       }
-      const owner = sessionId !== null && sessions.findSessionById(sessionId) ? sessionId : null
+      // Main names the owner by its address (`codex:<id>`); its terminal and the selection go by its row.
+      const owner =
+        sessionId === null ? null : (sessions.findSessionById(sessionId)?.sessionId ?? null)
       const selected = sessions.selectedId
       const selectedHere =
         selected !== null &&
@@ -272,9 +274,13 @@ export function buildDispatchActions(): CommandRouterActions {
         ...(opts?.provider ? { provider: opts.provider } : {})
       })
       if (!result.ok) return null
-      sessions.enqueueAgentBoot(result.sessionId)
+      sessions.enqueueAgentBoot(result.sessionId, opts?.agentStart)
       sessions.armAgentBootDeadline(result.sessionId)
-      return result.sessionId
+      if (!opts?.provider) return result.sessionId
+      const { sessionId } = result
+      return sessions
+        .cardLaunchRefusal(sessionId)
+        .then((error) => (error === null ? { sessionId } : { error }))
     },
     // BUG-63: register a just-created worktree's folder into the live model
     // SYNCHRONOUSLY, before the router calls `dispatchCardSession` above —
@@ -313,7 +319,7 @@ export function buildDispatchActions(): CommandRouterActions {
       enabled: speech.state.enabled,
       muted: speech.state.muted,
       windowFocused: sessions.windowFocused,
-      visibleIds: [...visibleSessions(hostViews.values())]
+      visibleIds: [...visibleSessions(hostViews.values())].map(sessions.addressOf)
     }),
     speakUtterance: ({ text, sessionId, focus }) => {
       // Fire-and-forget: `speak` resolves when the AUDIO finishes, which can be

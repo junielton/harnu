@@ -40,7 +40,7 @@ const CONSUMERS: Record<string, Consumer> = {
     test: 'tests/capability-hiding-renderer.test.ts'
   },
   orchestratorGuard: {
-    file: 'src/main/mcp/tool-handlers.ts',
+    file: 'src/main/orchestrator-role.ts',
     test: 'tests/capability-hiding-main.test.ts'
   },
   observeWorker: {

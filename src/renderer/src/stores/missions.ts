@@ -61,6 +61,7 @@ import {
   v4MissionOf,
   type MissionV4Reply
 } from '../lib/mission-pane-view'
+import { detailWithRows, replyWithRows } from '../lib/mission-rows'
 import {
   buildMissionModel,
   headlineText,
@@ -328,6 +329,8 @@ export const useMissionsStore = defineStore('missions', () => {
    * is the one loop that asks.
    */
   const v4 = shallowRef<V4Entry | null>(null)
+  /** {@link v4}'s answer with its sessions as rows: what every reader gets. */
+  const shownV4 = computed(() => v4.value && replyWithRows(v4.value.reply, sessions.rowIdOf))
   /** The `missionId` each session's last answer carried: sent back so the next call reads one record. */
   const v4Ids = new Map<string, string>()
   /** The mission each session was told to show: the dropdown's switch, or "Open mission" on a card or an Activity row. */
@@ -355,7 +358,8 @@ export const useMissionsStore = defineStore('missions', () => {
     try {
       return await ask({
         folder,
-        sessionId,
+        // A record knows a session by its address; the row is this window's own name for it.
+        sessionId: sessions.addressOf(sessionId),
         ...(missionId ? { missionId } : {})
       })
     } catch {
@@ -365,8 +369,8 @@ export const useMissionsStore = defineStore('missions', () => {
 
   async function loadV4(): Promise<void> {
     const selected = sessions.selectedSession
-    // A synthetic session has no id the record can know yet.
-    if (!selected || selected.sessionId.startsWith('synthetic-')) {
+    // A session its client has not named yet has no id the record can know.
+    if (!selected || sessions.addressOf(selected.sessionId).startsWith('synthetic-')) {
       v4.value = null
       return
     }
@@ -379,7 +383,7 @@ export const useMissionsStore = defineStore('missions', () => {
     let reply = await askV4(sessionId, folder, named)
     // The id read back may no longer be this session's (a hand-off closed its row, the operator closed
     // the mission): ask by session again, so the view never shows another session's mission.
-    if (named && reply && isStaleNamedRead(reply, sessionId)) {
+    if (named && reply && isStaleNamedRead(replyWithRows(reply, sessions.rowIdOf), sessionId)) {
       v4Ids.delete(sessionId)
       if (chosen.get(sessionId) === named) chosen.delete(sessionId)
       reply = await askV4(sessionId, folder)
@@ -414,13 +418,13 @@ export const useMissionsStore = defineStore('missions', () => {
     )
     return read.flatMap(({ m, named }) =>
       named && named.state === 'mission'
-        ? attachRequestsOf(named.detail)
+        ? attachRequestsOf(detailWithRows(named.detail, sessions.rowIdOf))
             .filter((r) => r.sessionId === sessionId)
             .map((r) => ({
               missionId: m.id,
               title: named.detail.title,
               requestId: r.id,
-              leaderId: m.leads ?? null
+              leaderId: m.leads ? sessions.rowIdOf(m.leads) : null
             }))
         : []
     )
@@ -456,7 +460,7 @@ export const useMissionsStore = defineStore('missions', () => {
   /** What the view last answered for `sessionId`, or `null` while it has not answered for it yet. */
   function v4ReplyForSession(sessionId: string | null | undefined): MissionV4ViewReply | null {
     const entry = v4.value
-    return entry && sessionId && entry.sessionId === sessionId ? entry.reply : null
+    return entry && sessionId && entry.sessionId === sessionId ? shownV4.value : null
   }
 
   /**
@@ -485,7 +489,11 @@ export const useMissionsStore = defineStore('missions', () => {
     if (sampleState.value !== null) return sampleDoorReply()
     const selected = sessions.selectedSession
     if (!selected) return noMissionToActOn()
-    return callV4Door(selected.projectPath, missionId, call)
+    return callV4Door(
+      selected.projectPath,
+      missionId,
+      call.door === 'attach' ? { ...call, sessionId: sessions.addressOf(call.sessionId) } : call
+    )
   }
 
   /** A door pressed on the sample: nothing changed, nothing was called, and the view is not read. */
@@ -564,7 +572,14 @@ export const useMissionsStore = defineStore('missions', () => {
    * the cue and the Activity entry read this; the pill and the dropdown keep reading the selected session's reply.
    * It rides the same 20 s poll as the list and adds no timer.
    */
-  const readers = shallowRef<ReaderMission[] | null>(null)
+  const readMissions = shallowRef<ReaderMission[] | null>(null)
+  const readers = computed<ReaderMission[] | null>(
+    () =>
+      readMissions.value?.map((r) => {
+        const detail = detailWithRows(r.detail, sessions.rowIdOf)
+        return detail === r.detail ? r : { ...r, detail }
+      }) ?? null
+  )
   /** The last good read per repo: a read that fails leaves the repo's missions as they were. */
   const readerByRepo = new Map<string, ReaderMission[]>()
 
@@ -741,7 +756,7 @@ export const useMissionsStore = defineStore('missions', () => {
       // build without the channel keeps the v3 list; a repo whose read fails keeps its last good missions.
       const read = await loadReaders(folders)
       if (startedAt !== writeSeq) return
-      readers.value = read
+      readMissions.value = read
       const cueViews: readonly ReaderView[] = read ? cueViewsFrom(read, list) : list
       const now = Date.now()
       if (!cueMemory) {
@@ -802,7 +817,7 @@ export const useMissionsStore = defineStore('missions', () => {
   function openMissionDropdown(missionId?: string): void {
     const ui = useUiStore()
     const selected = sessions.selectedSession
-    if (missionId && selected && !selected.sessionId.startsWith('synthetic-')) {
+    if (missionId && selected && !sessions.addressOf(selected.sessionId).startsWith('synthetic-')) {
       void chooseMission(selected.sessionId, missionId)
     }
     stopPendingOpen?.()

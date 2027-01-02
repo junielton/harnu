@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
+import { rowKeyOf } from './adapter-router'
 import { mainCheckoutRoot } from './data-dir'
 import { onMissionFileWritten, readParsedCached } from './missions/file-cache'
 import { leaderOf as leaderOfRecord } from './missions/guard'
@@ -313,7 +314,8 @@ export function missionOwnersWithLiveChildren(
       rootOf.set(s.sessionKey, root)
     }
   }
-  const leaders = openMissionLeaders([...roots])
+  // A record names its leader by address (`codex:<id>`); the live fleet is keyed by row (review of #759).
+  const leaders = new Set([...openMissionLeaders([...roots])].map(rowKeyOf))
   // A repo the snapshot has not loaded yet: its leaders are unknown, so every session of it counts as one
   // (and is parked for no mission reason) until the load the call above started has finished.
   const cold = new Set(coldMissionRoots([...roots]))

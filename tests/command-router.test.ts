@@ -124,6 +124,17 @@ describe('makeCommandRouter — session.create', () => {
     expect(actions.insertAgentSession).toHaveBeenCalledTimes(1)
   })
 
+  it('T545 stp-11: main’s ticket for this start goes along, and nothing else in its place', () => {
+    const { dispatch, actions } = makeRouter(['/repo/app'])
+    const create = { folder: '/repo/app', provider: 'codex' }
+    dispatch('session.create', { ...create, agentStart: 'ticket' })
+    dispatch('session.create', { ...create, agentStart: 7 })
+    expect(vi.mocked(actions.insertAgentSession).mock.calls.map((c) => c[3])).toEqual([
+      { provider: 'codex', agentStart: 'ticket' },
+      { provider: 'codex' }
+    ])
+  })
+
   it('unknown folder → { error: FOLDER_NOT_FOUND }, nothing minted', () => {
     const { dispatch, actions } = makeRouter([]) // no known folders
 
@@ -622,6 +633,16 @@ describe('makeCommandRouter — session.dispatchCard (T113 + BUG-63 registerFold
     expect(actions.dispatchCardSession).toHaveBeenCalledTimes(1)
   })
 
+  it('T545 stp-11: main’s ticket for a card’s start goes along', () => {
+    const { dispatch, actions } = makeDispatchRouter()
+    const card = { folderPath: '/repo', prompt: 'boot:a', provider: 'codex' }
+    dispatch('session.dispatchCard', { ...card, agentStart: 'ticket' })
+    expect(actions.dispatchCardSession).toHaveBeenCalledWith('/repo', 'boot:a', undefined, {
+      provider: 'codex',
+      agentStart: 'ticket'
+    })
+  })
+
   it('no `adopted` payload (session/teammate substrate) never calls registerFolder', () => {
     const { dispatch, actions } = makeDispatchRouter()
     dispatch('session.dispatchCard', { folderPath: '/repo', prompt: 'boot:a' })
@@ -660,6 +681,16 @@ describe('makeCommandRouter — session.dispatchCard (T113 + BUG-63 registerFold
     const { dispatch } = makeDispatchRouter({ dispatchCardSession: vi.fn(() => null) })
     const res = dispatch('session.dispatchCard', { folderPath: '/nope', prompt: 'boot:a' })
     expect(res).toEqual({ error: 'FOLDER_NOT_FOUND' })
+  })
+
+  it('T545 F7: a client that refuses the launch answers why, once it is known', async () => {
+    const late = (answer: { sessionId: string } | { error: string }) =>
+      makeDispatchRouter({ dispatchCardSession: vi.fn(async () => answer) }).dispatch(
+        'session.dispatchCard',
+        { folderPath: '/repo', prompt: 'boot:a', provider: 'codex' }
+      )
+    expect(await late({ error: 'folder not trusted' })).toEqual({ error: 'folder not trusted' })
+    expect(await late({ sessionId: 'synthetic-1' })).toEqual({ sessionId: 'synthetic-1' })
   })
 
   it('dispatchCardSession not wired → { ok: false, error } (staged rollout)', () => {

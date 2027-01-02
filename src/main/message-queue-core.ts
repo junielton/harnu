@@ -40,6 +40,8 @@ export interface MessageQueue<T extends Expiring> {
   expire(): Array<{ recipient: string; item: T }>
   /** Remove and return every item for `recipient`. */
   clear(recipient: string): T[]
+  /** Who has items waiting. */
+  recipients(): string[]
   /** How many items wait for `recipient`. */
   count(recipient: string): number
   /** The earliest deadline of any item, or `undefined` when nothing waits. */
@@ -98,6 +100,7 @@ export function createMessageQueue<T extends Expiring>(opts: MessageQueueOptions
       size -= list.length
       return list
     },
+    recipients: () => [...lists.keys()],
     count: (recipient) => listOf(recipient).length,
     earliestDeadline() {
       let min: number | undefined

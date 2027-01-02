@@ -126,6 +126,9 @@ beforeEach(async () => {
   await fs.mkdir(path.join(repo, '.git'), { recursive: true })
 })
 
+const OTHER_CLAUDE = '0f8fad5b-d9cb-469f-a165-70867728950e'
+const STEP_OF = { missionId: 'mnt-0a1b2c3d', stepId: 'stp-1' }
+
 describe('the recipient credential', () => {
   it('holds message_read and nothing else', async () => {
     expect(SCOPED_VERBS.recipient).toEqual(['message_read'])
@@ -133,6 +136,15 @@ describe('the recipient credential', () => {
     expect((await c.listTools()).tools.map((t) => t.name)).toEqual(['message_read'])
     const r = await callOn(c, 'get_fleet', {})
     expect(r.isError).toBe(true)
+  })
+
+  it('is not what a Claude session of a mission step holds: messages reach its own inbox', async () => {
+    for (const role of ['worker', 'verifier'] as const) {
+      expect(SCOPED_VERBS[role]).not.toContain('message_read')
+      const scope = { role, sessionId: OTHER_CLAUDE, folder: repo, ...STEP_OF }
+      const c = await connectAs(mintScopedBearer(serverToken, scope))
+      expect((await c.listTools()).tools.map((t) => t.name)).not.toContain('message_read')
+    }
   })
 
   it('round-trips a provider-qualified session key and refuses anything else', () => {

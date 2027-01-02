@@ -5,7 +5,8 @@
  * see it first-hand, and both are written here:
  *
  * - **the spawn** (`pty:create`), when Harnu minted the id itself and passed it with `--session-id`
- *   (a session started for a step, whose credential carries it);
+ *   (a session started for a step, whose credential carries it), or when its client named the session
+ *   as it started: a step's session on another client is noted by its address (T545 F7);
  * - **the re-key** (`pty:rekey`), which the renderer sends for EVERY synthetic row once its transcript
  *   landed, agent-controlled or not.
  *
@@ -28,6 +29,14 @@ const SYNTHETIC_PREFIX = 'synthetic-'
 
 const minted = new Map<string, string>()
 const booted = new Map<string, BootedSession>()
+/**
+ * Why a session of another client got none of Harnu's verbs. `left-out`: the client kept Harnu's server
+ * out, for only it reads the operator's own settings. `unknown`: anything Harnu has no name for.
+ */
+export type NoVerbsWhy = 'switch-off' | 'server-off' | 'folder-blocked' | 'left-out' | 'unknown'
+
+/** Rows started for a mission step whose session runs without the step's verbs (review of #759). */
+const withoutVerbs = new Map<string, NoVerbsWhy>()
 const waiters = new Map<string, Set<(b: BootedSession) => void>>()
 
 function remember<V>(map: Map<string, V>, key: string, value: V): void {
@@ -39,14 +48,24 @@ function remember<V>(map: Map<string, V>, key: string, value: V): void {
   }
 }
 
-/** `pty:create` started `sessionKey` with `sessionId` as the CLI's own id. */
+/** `pty:create` started `sessionKey`, and `sessionId` is what the session is known by. */
 export function noteSpawnedSessionId(sessionKey: string, sessionId: string): void {
   if (sessionKey.startsWith(SYNTHETIC_PREFIX)) remember(minted, sessionKey, sessionId)
 }
 
-/** The id Harnu minted for the spawn of `sessionKey`, when it did. */
+/** The id `pty:create` noted for the spawn of `sessionKey`, when it did. */
 export function spawnedSessionId(sessionKey: string): string | undefined {
   return minted.get(sessionKey)
+}
+
+/** `pty:create` started `sessionKey` for a mission step, and its session has none of the step's verbs. */
+export function noteStepWithoutVerbs(sessionKey: string, why: NoVerbsWhy): void {
+  if (sessionKey.startsWith(SYNTHETIC_PREFIX)) remember(withoutVerbs, sessionKey, why)
+}
+
+/** Why the session `sessionKey`, started for a step, runs without the step's verbs; undefined: it has them. */
+export function whyWithoutVerbs(sessionKey: string): NoVerbsWhy | undefined {
+  return withoutVerbs.get(sessionKey)
 }
 
 /** The PTY of `fromKey` is now `toKey`'s: the transcript exists. Anything but a synthetic row is ignored. */

@@ -72,6 +72,17 @@ export interface RateLimitReading {
 export interface TelemetryReading {
   contextPercent?: number
   contextWindowSize?: number
+  /**
+   * T545 F5: every token the session has used so far, for a client that reports a running total. The
+   * tokens of one turn are a difference, computed above the adapter line (§3).
+   */
+  sessionTokens?: number
+  /**
+   * T545 F5: false when the client cannot say where its last turn began, so that turn has no count
+   * (true takes it back). The next turn the client sees begin is counted again, unless it says false
+   * once more after that turn's state.
+   */
+  turnTokensKnown?: boolean
   costUsd?: number
   /** Required with `costUsd`: whether the cost covers this turn or the whole session. */
   costScope?: 'turn' | 'session'
@@ -92,7 +103,39 @@ export interface SessionMetadata {
   environmentDoc?: 'missed'
   /** T545 E10: the session started with no way for Harnu to answer it: the client asks, for its life. */
   approvals?: 'client'
+  /**
+   * T545 F6: whether Harnu is asked before each tool call of this session. Sent by a client where that
+   * is a session's own fact, not the client's (Codex: only while the operator trusts Harnu's hook).
+   */
+  toolCallGate?: 'per-call' | 'none'
+  /**
+   * T545 stp-10: who the client has answer the session's requests now. It can change while it runs. In a
+   * session an agent started (stp-11) a model is meant to: `auto`. `no-reviewer`: there was none from the start, so
+   * the operator does from the first request on. `auto-failed`: it could not, so they do from the next turn on.
+   */
+  requestsAnsweredBy?: 'operator' | 'model' | 'auto' | 'no-reviewer' | 'auto-failed'
+  /** T545 stp-10: whether a session started read-only still is. It can change while it runs. */
+  readOnly?: 'holds' | 'can-write'
+  /**
+   * T545 stp-10: whether Harnu could see everything the session asked. `not-all`: a model may have
+   * answered meanwhile, and can go on as long as the client does not say what is open or refuses Harnu's
+   * settings. `none`: Harnu lost the client for good, and its terminal goes on.
+   */
+  requestsSeen?: 'all' | 'not-all' | 'none'
+  /**
+   * T545 stp-10: whether a session started read-only was so all along. `maybe-not`: something ran, or may
+   * have run, before Harnu could set it. It stays so until the terminal opens another conversation.
+   */
+  readOnlySoFar?: 'held' | 'maybe-not'
+  /**
+   * T545 stp-10: the terminal went to another conversation, and the client does not say which one it
+   * shows now. The row stays, so no `identity.bound` tells it.
+   */
+  terminalLeft?: true
 }
+
+/** T545 F6: whether a session can be held to the orchestrator guard; `why` says what to do about it. */
+export type ToolGateReading = { on: true } | { on: false; why: string }
 
 /** ADR-0028 §8: a subagent is a child of one row, never a row of its own. */
 export interface SubagentReading {
@@ -102,6 +145,9 @@ export interface SubagentReading {
   /** Epoch ms. */
   lastActivityAt: number
 }
+
+/** One thing a call asks for beyond what its session may do. `deny` keeps a path from being read. */
+export type AskedAccess = { kind: 'network' } | { kind: 'read' | 'write' | 'deny'; path: string }
 
 export type AdapterEvent = { ref: SessionRef; at: number } & (
   | {
@@ -114,7 +160,13 @@ export type AdapterEvent = { ref: SessionRef; at: number } & (
        */
       promptSubmitted?: true
     }
-  | { type: 'identity.bound'; harnuSessionId: HarnuSessionId; nativeId: string }
+  | {
+      type: 'identity.bound'
+      harnuSessionId: HarnuSessionId
+      nativeId: string
+      /** T545 F5: the terminal just made this session, and nothing was said in it yet. */
+      blank?: true
+    }
   | { type: 'state.changed'; state: SessionState }
   | {
       type: 'approval.requested'
@@ -124,6 +176,27 @@ export type AdapterEvent = { ref: SessionRef; at: number } & (
       input: unknown
       options: ApprovalAnswer[]
       deadlineAt?: number
+      /**
+       * T545 F5: the folder the session runs in, links resolved. With it, the call's own folder
+       * (`input.cwd`, resolved too) counts as shown only when it is this one.
+       */
+      sessionCwd?: string
+      /** T545 F5: why the client asks, in its own words. Shown beside the call, never part of it. */
+      reason?: string
+      /**
+       * BUG-37: the access the call asks for beyond its session's, which its Allow gives. Named on the
+       * row, whose Allow then waits for the full call. `unreadable`: it asks for some that could not be
+       * read in full, so the row offers no Allow.
+       */
+      access?: AskedAccess[] | 'unreadable'
+      /**
+       * BUG-37: allowed, the call may run without the client's sandbox, and the client does not say
+       * whether it will. The row says so; its Allow stays where it was. Absent: it will not, or it is not
+       * that kind of call.
+       */
+      mayLeaveSandbox?: true
+      /** An Allow lasts for the rest of the turn, not for this one call. The row says so. */
+      lastsTurn?: true
     }
   | { type: 'approval.resolved'; requestId: string; by: ApprovalResolvedBy }
   | { type: 'turn.completed'; usage?: UsageReading }
@@ -183,8 +256,19 @@ export interface LaunchRequest {
   instructions?: string
   /** T545 E8: there is a doc, and the client cannot take it at this launch. */
   instructionsWithheld?: true
-  /** Harnu's MCP server; applied per `mcpRegistration`. */
-  mcp?: { name: string; url: string; headers: Record<string, string> }
+  /**
+   * Harnu's MCP server; applied per `mcpRegistration`. The headers hold a secret: it goes to the client
+   * in an environment named in `secretEnv`, never in a config, an argv or a log.
+   */
+  mcp?: {
+    name: string
+    url: string
+    headers: Record<string, string>
+    /** What only a session with these verbs is told: it follows `instructions`, or is left out with the server. */
+    instructions?: string
+    /** Call it when the session starts without this server: the secret is worth nothing from then on. */
+    leftOut?(): void
+  }
   /**
    * T545 D7: a config file that gives this session one Harnu tool, `message_read`, under a credential
    * that reads only its own messages. Set only when the manifest says `receivesMessages` and Harnu
@@ -202,11 +286,18 @@ export interface LaunchRequest {
   extraArgs?: string[]
   /** T545 D3: the session's first prompt, run as soon as it starts. Never on a resume. */
   prompt?: string
+  /**
+   * T545 stp-11: the one start Harnu makes for an agent's request, so nobody may be there to answer it.
+   * Never on a resume or a fork: a person does those, and who started the conversation may not be known.
+   */
+  unattended?: true
+  /** T545 stp-11: a new session with an agent's prompt that the operator started, so they answer it. */
+  askedByAgent?: true
 }
 
 export interface LaunchResult {
   spec: ProcessSpec
-  /** Present when the id is known at launch (minted). */
+  /** Present when the id is known at launch: minted, or returned by the adapter's own handshake (T545 F3). */
   nativeId?: string
 }
 
@@ -418,6 +509,70 @@ export interface AdapterContext {
   ownSessions?(): ReadonlyArray<AdapterOwnSession>
   /** T545 E7: what the client list says about this adapter changed. Absent: nobody listens. */
   clientChanged?(): void
+  /**
+   * T545 F6: where a session (`provider:nativeId`) was made an orchestrator, null when it is none. It
+   * rejects when Harnu cannot read who is one. Absent: the host has no orchestrators.
+   */
+  armedFolderOf?(address: string): Promise<string | null>
+  /** T545 F3: where a server-shaped adapter runs its server. Absent: the host offers none. */
+  servers?: ServerPort
+}
+
+/** A long-lived server an adapter runs through Harnu (ADR-0028 §4, T545 F3). */
+export interface ServerSpec {
+  /** Names the server: two acquires with one key share it. */
+  key: string
+  /** What to run. Its `secretEnv` values are never logged, nor is anything the server prints. */
+  process: ProcessSpec
+  /** The Unix socket path the server listens on. The server is ready when it accepts a connection there. */
+  socketPath: string
+  /** Default 10 000. */
+  readyTimeoutMs?: number
+  /**
+   * Start it with `process.env` and what a program needs to be found (`PATH`, `TMPDIR`), and with
+   * nothing else of the operator's environment, which can hold a key or name a folder of theirs.
+   */
+  ownEnv?: boolean
+  /** Who a stall while it is spawned is blamed on (`adapterOwner`, contract P9). */
+  owner?: string
+  /** Told the process id as soon as the program runs, before it is ready. It leads its own group. */
+  onSpawned?(pid: number): void
+}
+
+/** A holder's claim on a running server: where to connect. The protocol on the socket is the client's. */
+export interface ServerLease {
+  key: string
+  pid: number
+  socketPath: string
+}
+
+/** How a server ended. `expected` is true when the port stopped it. */
+export type ServerExit = {
+  key: string
+  code: number | null
+  signal: string | null
+  expected: boolean
+}
+
+/** Runs the servers of server-shaped adapters: started once, shared by holder count, stopped as a group. */
+export interface ServerPort {
+  /** Start the server `spec.key` names, or join it when it is running. Resolves once it is ready. */
+  acquire(spec: ServerSpec, holder: string): Promise<ServerLease>
+  /** Drop one holder. The last one stops the server: its whole process group, then its socket file. */
+  release(key: string, holder: string): Promise<'stopped' | 'kept' | 'unknown'>
+  /** Told when a server exits, stopped by the port (`expected: true`) or on its own. */
+  onExit(listener: (exit: ServerExit) => void): () => void
+  /** The live servers, for measurement (F11). A fresh copy per call. */
+  servers(): ReadonlyArray<{ key: string; pid: number; holders: number; startedAt: number }>
+}
+
+/** What {@link AgentAdapter.readConfig} answers (T545 F8). */
+export interface ClientConfigReading {
+  /** Where the client says the file is; absent when it did not. */
+  path: string | undefined
+  settings: Record<string, unknown>
+  /** The client cannot load the file as it is. */
+  corrupt: boolean
 }
 
 /** A session Harnu started, kept across restarts (T545 E5). Ids, folders and times only. */
@@ -434,14 +589,39 @@ export interface AdapterBinding {
   readonly nativeId: string
 }
 
+/**
+ * T545 T122: which of Harnu's verbs a session has: all, those of its mission step, or at most the one
+ * that reads its messages.
+ */
+export type GuideKind = 'all' | 'step' | 'messages'
+
+/** A part of a client's guide, read as `harnu://guide/<name>`. */
+export interface GuideTopic {
+  readonly name: string
+  /** One line for the list of resources. */
+  readonly about: string
+  readonly text: string
+}
+
 export interface AgentAdapter {
   readonly id: ProviderId
   readonly displayName: string
   /**
    * T545 E8: this client's own environment doc, when Harnu's default one would mislead its sessions.
-   * Absent: the default. It reaches a session only through `LaunchRequest.instructions`.
+   * Absent: the default. It reaches a session only through `LaunchRequest.instructions`. A function
+   * gives each kind of session its own, and the orchestrator's text and a mode's are added to that.
    */
-  readonly environmentDoc?: string
+  readonly environmentDoc?: string | ((kind: GuideKind) => string)
+  /**
+   * T545 T122: what the doc leaves for later, as resources of Harnu's MCP server that the session reads
+   * when it needs them. Only for a client that takes that server at launch.
+   */
+  readonly environmentTopics?: (kind: GuideKind) => readonly GuideTopic[]
+  /**
+   * T545 F5: the client takes the instructions with every start, so a resume is given them again.
+   * Absent: the conversation holds them already, and a resume gets none.
+   */
+  readonly instructionsOnResume?: true
 
   /** Resolve the manifest. Cached per installed CLI version (P12); never per session or per tick. */
   probe(): Promise<CapabilityManifest>
@@ -468,6 +648,13 @@ export interface AgentAdapter {
    */
   hookFile?(): ClientHookFile | null
 
+  /**
+   * T545 F8: the client's own config file, read by the client itself, for one whose file Harnu does
+   * not parse. Only the keys the adapter's config descriptor names, and never a value that can be a
+   * secret: the answer goes to the Config tab. Throws when the client did not say.
+   */
+  readConfig?(): Promise<ClientConfigReading>
+
   /** Release provider-side resources after the PTY host closed the session's PTY. */
   release(ref: SessionRef, why: 'stop' | 'park' | 'archive'): Promise<void>
 
@@ -483,8 +670,15 @@ export interface AgentAdapter {
     cursor?: string
     /** At most this many sessions in the page; the adapter's own default when absent. */
     limit?: number
+    /** Ask the client now: an adapter that keeps its last answer does not give that one (T545 F5). */
+    fresh?: boolean
   }): Promise<{ sessions: SessionSummary[]; cursor: string }>
   sessionExists?(ref: SessionRef): Promise<boolean | 'unknown'>
+  /**
+   * T545 F6: whether Harnu is asked before each tool call of this session, read from the client now.
+   * For a client whose manifest cannot say it for every session. Never rejects.
+   */
+  toolGate?(ref: SessionRef): Promise<ToolGateReading>
   /**
    * Deliver a message (T545 D7, spec §5.15). `body` is for a structured inbox only (Claude frames it
    * into its socket, as before D7); an adapter that writes to a terminal builds its own one-line
@@ -576,8 +770,15 @@ export interface ClientStatics {
   resumeCommand: string | null
   /** The client's launch catalog and config descriptor (T545 D5, spec §5.13); null when it declares none. */
   settings: ClientSettings | null
-  /** Platforms Harnu has the client's code for but has never run it on (T545 E10). */
-  unverifiedPlatforms?: readonly NodeJS.Platform[]
+  /** Platforms (`process.platform` names) Harnu has the client's code for but has never run it on (T545 E10). */
+  unverifiedPlatforms?: readonly string[]
+  /** Platforms the client cannot run on in Harnu yet (BUG-43): it is off there, whatever the flag says. */
+  unsupportedPlatforms?: readonly string[]
+  /**
+   * T545 F6: the client runs Harnu's guard hook only once the operator trusted it there, so whether a
+   * session can be an orchestrator is that session's to say. Settings → Clients tells how to trust it.
+   */
+  hookNeedsTrust?: true
 }
 
 /**
@@ -616,6 +817,8 @@ export interface ClientInfo extends ClientStatics {
   enabled: boolean
   /** This machine's platform is one of the client's `unverifiedPlatforms`. */
   unverifiedHere: boolean
+  /** The name of this system ("Windows") when the client does not run on it yet (BUG-43), else null. */
+  unsupportedHere: string | null
   /** What the next start turns on (T545 D4, D-6): Settings → Clients saved it, or the environment names it. */
   enabledAfterRestart: boolean
   /** From the cached probe: null until probed, false when no CLI is installed. */

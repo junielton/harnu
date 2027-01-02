@@ -1,0 +1,52 @@
+{
+  "date": "2027-01-01T12:11:35.949Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "bare: a request came": {
+      "pass": true
+    },
+    "operator: a request came": {
+      "pass": true
+    }
+  },
+  "facts": {
+    "bare": {
+      "total": 50636,
+      "system": 7481,
+      "guide": false,
+      "tools": 12,
+      "toolChars": 31659,
+      "harnuTools": 0,
+      "harnuToolChars": 2,
+      "deferredWithDefinition": 0,
+      "deferredChars": 2,
+      "names": 0,
+      "messages": 11018,
+      "largest": [
+        "599 <system-reminder>\nAs you answer the user's questions, you can use the ",
+        "613 <system-reminder>\nAttribution for git commits and pull requests you cr",
+        "27 hi",
+        "9680 # Environment\nYou have been invoked in the following environment: \n - "
+      ]
+    },
+    "operator": {
+      "total": 242346,
+      "system": 179160,
+      "guide": true,
+      "tools": 22,
+      "toolChars": 45192,
+      "harnuTools": 10,
+      "harnuToolChars": 13534,
+      "deferredWithDefinition": 0,
+      "deferredChars": 2,
+      "names": 88,
+      "messages": 17516,
+      "largest": [
+        "599 <system-reminder>\nAs you answer the user's questions, you can use the ",
+        "613 <system-reminder>\nAttribution for git commits and pull requests you cr",
+        "27 hi",
+        "16178 # Environment\nYou have been invoked in the following environment: \n - "
+      ]
+    }
+  }
+}

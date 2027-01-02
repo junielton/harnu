@@ -4,7 +4,7 @@ When a Claude session (or any agent acting through Harnu's [control server](agen
 
 ## Needs you
 
-**Needs you** sits above **Add folder**. It shows only while something is waiting, and it starts folded: one line with the number of pending items and how long the oldest has been waiting. Click it to open the list; the list scrolls inside its own box when it is long. An agent confirm shows its prompt in up to two lines; expand it to read the whole request and to Allow or Deny it ([what it discloses](#reviewing-a-pending-item)). A tool call a Copilot CLI or Antigravity CLI session holds for you is a row too (see [Copilot and Antigravity tool calls](#copilot-and-antigravity-tool-calls-experimental)). A session that asks you a question is a row too: the question, its folder and session, and a click opens the session so you can answer there. Agent confirms come first, then held tool calls (they expire in seconds), then sessions that need input. It never opens by itself. A new request plays its sound and raises a system notification and the number goes up, but nothing on screen moves until you ask.
+**Needs you** sits above **Add folder**. It shows only while something is waiting, and it starts folded: one line with the number of pending items and how long the oldest has been waiting. Click it to open the list; the list scrolls inside its own box when it is long. An agent confirm shows its prompt in up to two lines; expand it to read the whole request and to Allow or Deny it ([what it discloses](#reviewing-a-pending-item)). A double click on Allow or Deny answers that confirm only, never the one that takes its place. A tool call a Copilot CLI or Antigravity CLI session holds for you is a row too (see [Copilot and Antigravity tool calls](#copilot-and-antigravity-tool-calls-experimental)), and so is a request a Codex CLI session waits on (see [Codex requests](#codex-requests-experimental)). A session that asks you a question is a row too: the question, its folder and session, and a click opens the session so you can answer there. Agent confirms come first, then held tool calls and requests (Copilot's and Antigravity's expire in seconds), then sessions that need input. It never opens by itself. A new request plays its sound and raises a system notification and the number goes up, but nothing on screen moves until you ask.
 
 Three things open it, and each one also expands the sidebar if you had collapsed it:
 
@@ -47,11 +47,42 @@ Claude Code handles its own permission prompts in the session's terminal. Harnu 
 
 ## Copilot and Antigravity tool calls (experimental)
 
-A Copilot CLI or Antigravity CLI session Harnu starts sends each tool call to Harnu before it runs, and Harnu holds it in **Needs you** for a few seconds. The row shows the tool and its main argument in full (for example `bash(npm run migrate -- --step 3)`, or the file an edit writes to), and under it the client, the folder and the session, then **Allow** and **Deny**. It does not show a call's other arguments, such as the text an edit writes: to read those, let the call fall to the client's own prompt. A new row plays the "needs you" sound and raises a notification, under your notification settings, unless the session was already waiting for you:
+A Copilot CLI or Antigravity CLI session Harnu starts sends each tool call to Harnu before it runs, and Harnu holds it in **Needs you** for a few seconds. The row shows the tool and its main argument in full (for example `bash(npm run migrate -- --step 3)`, or the file an edit writes to), and under it the client, the folder and the session, then its buttons. A new row plays the "needs you" sound and raises a notification, under your notification settings, unless the session was already waiting for you:
 
 - **Allow** runs the call.
 - **Deny** blocks it, and the client shows "Denied in Harnu" beside it.
 - **No answer within 3.5 seconds** (or anything going wrong on Harnu's side): Harnu answers nothing and the client asks you in its own prompt, as it would without Harnu. Harnu never allows a call you did not allow.
+
+**Allow appears only once the whole call is on screen.**
+
+- **The line shows everything** (one command, or one file path): the row has **Allow** and **Deny** at once.
+- **The call has more than the line shows** (a second argument, a file edit's old and new text): the row has **Show full call** and **Deny**. Opening it lists every argument by name with its whole value, and then **Allow** appears. It appears after **Deny**, so the opened row reads **Deny**, **Allow**: Allow never takes the spot where Deny was. Opening answers nothing and does not open the session. For example, `github-delete_repo(reason=tidy)` opens to `reason: tidy` and `repo: org/www`.
+- **Harnu cannot read the call** (its arguments are not in a form it understands, or no tool is named): the row says so and offers **Deny** only. To allow it, let the row time out and answer in the client's own prompt.
+
+- **The call has a hidden character**: Harnu writes it out, so a character that reverses the text shows as
+  `\u{202E}`, and the row has **Show full call** and **Deny** first. Harnu writes out marks that change the direction of
+  the text, zero-width and control characters, spaces that are not plain spaces, and characters that have no agreed
+  picture (private-use ones, such as the icons of a terminal font, and unassigned ones). Accents, right-to-left scripts
+  and emoji show as usual. A few languages, such as Persian and Hindi, use some of these marks in ordinary words: they
+  are written out too, and cost you one more click.
+
+Some things can still mislead you, so read a command you did not expect with care:
+
+- **Look-alike letters are not marked.** A Cyrillic "а" looks like a Latin "a", and the row shows it as it is.
+- **Text around right-to-left letters can be drawn in another order** than the one it runs in.
+- **A rare letter your font has no picture for** can look like a blank.
+
+**Line endings.** When you open a file edit whose lines all end the Windows way, the row says "Windows line endings (CRLF)"
+once above that text. If only some lines do, it shows each carriage return as `\u{D}` instead. An edit that changes only the
+line endings therefore looks different before and after. Codex is the exception: it sends such a patch without its changes,
+so its row says "empty". In a command, a carriage return is always written out. An
+Antigravity edit shows `\u{D}` at every such line end, unless Harnu knows the tool by name as a file tool.
+
+A double click answers one row only, never the row that takes its place.
+
+A few arguments that change nothing about what runs do not count: Antigravity's `WaitMsBeforeAsync` and `toolSummary` on a command. The opened row lists them too.
+
+The 3.5 seconds include the time you spend reading an opened call. If they run out, the client asks you itself.
 
 The row leaves Needs you when you answer, when its 3.5 seconds run out, and when its session ends. Clicking a row that already left does nothing except say "That request already timed out. The client asked in its own prompt." Clicking the call itself opens the session. Needs you is the fast path while you're watching, not a queue to come back to later.
 
@@ -113,6 +144,227 @@ no question, no delay.
   it off; Antigravity then answers its approvals in its own terminal and Needs you shows none.
 - **Hooks in a repository still run.** A folder's own `.agents/hooks.json` runs beside Harnu's group,
   and a resumed conversation also runs the hooks of the folder it started in.
+
+## Codex requests (experimental)
+
+With the experimental Codex client on ([Settings → Experimental clients](settings.md#experimental-clients)),
+a request of a Codex CLI session Harnu started shows in **Needs you** and in Codex's own terminal at the same
+time. Answer it in either place. It waits as long as you need: there is no time limit.
+
+- **Allow** lets this one request through; one for more permissions lasts until the end of the turn. **Deny** refuses it, and Codex goes on without it. To allow a kind of
+  command for good, answer in Codex's terminal, which has that choice; see [below](#dont-ask-again-in-codexs-terminal).
+- **Answered in the terminal, the row leaves.** A click that comes too late does nothing, and Harnu says so.
+- **The row names the folder the command runs in**, and Codex's reason for asking when it gives one.
+
+As for the other clients, **Allow appears only once you can see the whole request**: all that Codex tells Harnu
+about it. A hidden character is written out here too, in the request, its folder and Codex's reason, and such a
+request needs **Show full call** first:
+
+| Request                                                                                             | What the row offers                                                                                                                                                                                      |
+| --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A command in the session's own folder                                                               | **Allow** and **Deny** at once.                                                                                                                                                                          |
+| A command in another folder, or with anything more to it (such as text for a terminal that is open) | **Show full call** and **Deny**. Allow appears after you open it.                                                                                                                                        |
+| A request for one network host                                                                      | **Deny** only, because Codex does not tell Harnu which command wants it. Its reason names the host. To let it through, answer in Codex's terminal.                                                       |
+| A change to files                                                                                   | The line names the files. **Show full call** opens every file with its whole change. If Harnu cannot show the changes, **Deny** only.                                                                    |
+| More permissions for the rest of the turn                                                           | The line names what is asked for, such as `network`, and the row names each part of it, as below. **Show full call** shows the details. Allow gives them until the end of the turn, and the row says so. |
+
+**"If you allow it, it may run without Codex CLI's sandbox."** Without the sandbox a command can write to any folder
+you can and use the network, also when the session is read-only. Codex asks about some commands because they want to
+leave the sandbox. It asks about others because a rule in your Codex settings says so, or because it calls them
+dangerous, such as `rm -rf`; those can stay in it. It does not tell Harnu why it asks, so the line is on all of them.
+A command that asks for more access, below, keeps the sandbox with that access added, so its row does not have the line.
+
+**A command can ask for more access than the session has**, when you turned on Codex's `exec_permission_approvals`
+feature (it is off by default, and Codex calls it under development). Allow gives the command that access too, so the
+row names each part of it on a line of its own:
+
+- "Also asks for network access"
+- "Also asks to write to /work/out", or "Also asks to read …". `/` is the whole disk,
+  and a name that starts with a colon, such as `:tmpdir`, is Codex's own name for a folder. `:workspace_roots` is every
+  folder the session works in.
+- "Blocks reading …": a path the command is kept from.
+
+A line break, a tab, two spaces in a row or a space at the end of such a path is written out, so `/work/a\u{20}` is a
+folder whose name ends in a space. The folder line and the names of changed files do the same.
+
+A request for more permissions has the same lines.
+
+Harnu follows the links in these paths when the row appears and shows where they lead. It shows the path as Codex
+gave it when a link leads to something that does not exist yet. The full call always shows it as Codex gave it.
+
+Codex can also name a folder inside every folder the session works in. The row then shows where that is in each of
+them, with links followed. When that is not certain, there is no Allow, as below: the path goes up with `..`, a link
+leads to something that does not exist, Codex does not say which folders the session works in, or a subagent asks.
+
+**If Harnu cannot read all of the access**, because Codex names a permission or a folder Harnu does not know or
+cannot place, or because Codex left out what it asks for, the row says so and has no Allow, also after you open it. Answer it in Codex's own
+terminal, or click Deny. The same goes for a request for more permissions.
+
+- **In the first seconds after Harnu starts** a request can show as "Needs your input" only. Its buttons come once Harnu
+  has checked which Codex version you have.
+- **A subagent's request** shows under the session that started it, and leaves with that session.
+- **If Harnu loses its connection to Codex**, its rows leave and nothing is answered; Codex's terminal still asks.
+  Once connected again, a request that still waits comes back as a new row. One of a subagent does not: answer it
+  in the terminal.
+- **Only the conversation on screen asks here.** After `/new` or `/resume` in the terminal, a request of the
+  conversation you left has no row until you return to it. Neither has one from a `/side` chat.
+- **Other questions stay in the terminal.** When Codex asks you to choose something, asks before it calls a tool of an
+  MCP server (Harnu's own verbs too; [with some permissions it does not ask](agent-control.md#harnus-verbs-in-a-codex-session-experimental)), or an MCP server asks for input, the row says the session needs your input, and a click opens it.
+
+If you click in Needs you and answer in the terminal at the very same instant, Codex takes the first answer and does
+not tell Harnu which one that was.
+
+### Who answers
+
+Codex can have a model answer its requests in your place ("Approve for me", or `approvals_reviewer = "auto_review"` in
+its settings). With an OpenAI account it does so by itself when nothing in the settings says otherwise. **In a session you start,
+resume or fork in Harnu, you answer**, whatever your Codex settings or those of a project you trust say. If settings your
+organization manages still choose the model, Harnu does not open the session and says why.
+
+A conversation you open with `/new`, `/clear` or `/resume` in Codex's terminal asks you as well, and so does one you open with
+`/fork` from a conversation that did.
+
+**One case does not ask you: a `/resume` with `goals` turned off in your Codex settings** (it is on unless you turned it off).
+Codex then does not tell Harnu about the `/resume`. In a conversation made outside Harnu, a model can answer if that conversation or
+your Codex settings have it do so. Harnu shows neither a request nor a warning. Open such a conversation from Harnu's sidebar instead.
+
+**In a session an agent or an automation starts, a model answers**, because you may not be there. A session you start
+with a click asks you, also one for a card. See [below](#when-a-model-answers-for-an-agents-session).
+
+**Codex saves who answers with the conversation**, also with one you made outside Harnu and opened here with `/resume`. A script that goes
+on with it (`codex exec resume`) has nobody to ask: Codex refuses the command, and the script still ends with exit code 0. To
+have the model answer there again, choose "Approve for me" in that conversation, or add
+`-c 'approvals_reviewer="auto_review"'` to the script's command: `codex exec -c 'approvals_reviewer="auto_review"' resume <id> "…"`.
+
+What you choose in that terminal counts, and Harnu does not set it back:
+
+- **Approve for me** in `/permissions` has the model answer in that conversation, with no row in Needs you. You get the
+  requests back with **Ask for approval** in the same list, with `/new` or `/clear`, with `/resume` (not with `goals` turned off), or when you open the session again in Harnu.
+- **Full Access** in `/permissions` has Codex ask nobody. Commands run without a question and without a row.
+
+**When a model answers, the session's row says so**: a warning triangle at its right end, and the line "A model answers
+this session's requests, not you." when you point at the row. Harnu looks when a conversation opens and each time Codex starts to
+work, so a choice you just made in `/permissions` shows from the next prompt. A change counts from the next prompt too: the
+warning stays until the turn a model answers for has ended. It is missing where the row
+[does not follow Codex's terminal](sessions.md#codex-cli-sessions-experimental).
+
+#### When a model may still answer
+
+These cases matter only if your own Codex settings let a model answer, or, in a read-only session, let Codex write files. Without a
+setting, an OpenAI account does let a model answer.
+
+- **You send a message in a new conversation before Harnu has set it up**, because Harnu had lost its connection to Codex or you were
+  faster. A model may answer that message's requests. Harnu connects again within seconds and then has the conversations it
+  missed ask you, from the next prompt on.
+- **Codex does not list what is open after a lost connection, or does not take Harnu's setting**, also after an ordinary `/new`. A model may
+  answer your first message there, more of them while that lasts, and usually one more after it ends. After a lost connection Harnu tries again
+  every few seconds, and with each prompt once you work in that conversation. After an ordinary `/new` it tries with each prompt.
+- **Harnu cannot connect again at all.** This then holds for every conversation you open there. The conversation on screen still asks
+  in its terminal. Quit that Codex and open the session again to go on with Harnu.
+
+In a read-only session, such a message [can also write files](#what-a-read-only-session-keeps). What ran cannot be undone.
+
+The session's row warns you. In the first case it does so only while the message runs, or after it ended if that was before Harnu connected
+again. In the other two it is usually before the message, but sometimes only while it runs, for example when Codex gives no answer and
+you send the message within 5 seconds. The row says one or more of these:
+
+- "A model may have answered this session's requests, not you."
+- "A model answers this session's requests, not you.", when Codex says that a model reviews them.
+- "Harnu lost its connection to this session and no longer sees its requests.", when Harnu cannot connect again.
+- In a read-only session, also where no model answers: "Started read-only, but it may have written files before Harnu could limit it.",
+  or "Started read-only, but this conversation can write files." [What a read-only session keeps](#what-a-read-only-session-keeps) says
+  when.
+
+If Codex lists a conversation but cannot say what it is, for example because its file is damaged, Harnu still has it ask you, from its
+next prompt on. Until Codex can say more, the row does not go there, so answer its requests in the terminal. In a read-only session
+whose Codex settings never ask, such a conversation does not ask: a command that needs more is refused.
+
+Two things of your own can still answer for you, and Harnu shows neither:
+
+- **A hook of yours for `PermissionRequest`**, once you have trusted it in Codex. It can allow a command with no row in
+  Needs you, in a read-only session too.
+- **An app connected to your ChatGPT account** can have a reviewer of its own in your Codex settings
+  (`approvals_reviewer` under `[apps]`). Harnu does not change that one.
+
+### When a model answers for an agent's session
+
+A Codex session that an agent or an automation starts, also for a roadmap card in a batch an agent submitted, runs in **auto
+mode**: it works in its folder without the network, and when it wants more, Codex has a model decide (Codex calls this "Approve for me"). Nothing waits in Needs you.
+Your Codex settings, and those of a project you trust, change none of this, neither to allow more nor less, except that a
+[file your permission profile hides](sessions.md#files-your-codex-permission-profile-hides) stays hidden. Point at the row and it
+says "A model answers this session's requests." There is no warning triangle, as this is how such a session is meant to run.
+
+**The model can allow something you would not have.** What it refuses stays refused: Codex goes on without it and you are not asked.
+It judges by your own `auto_review.policy` if your Codex settings have one, never by a project's. What it allows runs outside the
+sandbox, so if your permission profile lists what Codex may read, that command can read a file outside the list. A file hidden with
+`deny` stays hidden.
+
+- **A saved Read only stays Read only.** If you saved that posture for the folder, or for all folders with no other one for this folder, the
+  session changes no files, and you answer its requests, not a model. If the folder has **Bypass** saved and all folders have Read only, it is
+  Read only too.
+- **A Read only saved on a repository does not reach its worktrees.** What you save counts for that exact folder, and a worktree is another
+  one, also one Harnu just made for a card. So an agent's session there starts in auto mode, and can write in the worktree. To keep agents'
+  sessions read-only there too, save **Read only** for all folders, in Settings → Startup. Claude Code's saved options work the same way.
+- **If no model can answer**, for example without an OpenAI account or because your organization does not allow it, the session asks you.
+  Sometimes Codex says so as the session starts: you answer from its first request on, and the row says "No model can answer this session's
+  requests, so you answer them." Often Harnu learns it only when the model fails for the first time: Codex refuses that one request, you
+  answer from the next turn on, and the row says "No model could answer this session's requests, so you answer them from its next turn on."
+  Either way Harnu tells you once in Activity. Harnu starts no turn for it, so if the session stopped over the refused request, tell it to go on. A
+  subagent that was already running keeps the model until its turn ends.
+- **When you start it, you answer.** That is so with a card's **Dispatch** button, and with a click on the row of an agent's session
+  that never started, for example because Codex did not trust its folder. The session still works in its folder without the network,
+  whatever your Codex settings say, until you open it again or open another conversation in its terminal. **New session** always gives you a session of your own, never the one an agent is starting.
+- **A start that waits too long asks you as well.** If an agent's session is still waiting to start when the agent's request has ended
+  (after about a minute or less), it can start later by itself. Then you answer, and it works in its folder without the network as above.
+- **When you open the session again, you answer.** The model answers from the start the agent asked for until that Codex ends. After you
+  restarted Harnu, a click on its row, **Done** in a walk or a comment on a page opens it; after Codex quit, **Restart session** in the
+  row's right-click menu does. Its requests then come to you. It then uses the network and more folders if your Codex settings allow that. A message from another session
+  opens no Codex session: it waits until you do.
+- **You also answer in a conversation you open in its terminal** with `/new`, `/clear`, `/fork` or `/resume`. In a session an
+  agent started, until you open it again, one of `/new` or `/clear` works in the folder without the network, plus any folders that
+  `writable_roots` in your Codex settings names. In one you started, it has what your Codex settings say, or Read only if you chose that. `/fork` and `/resume` keep the sandbox
+  the conversation had. What you send before Harnu has set a new conversation up follows your own Codex settings, and so does all you open
+  there once Harnu [cannot connect again](#when-a-model-may-still-answer). The conversation is yours: other sessions cannot message it.
+- **A saved "don't ask again" answer still counts**, see below: such a command runs outside the folder with no question, not even to the
+  model. The hover card says so. So does a command that a hook you trusted allows.
+
+To answer yourself in such a session, choose **Ask for approval** in `/permissions` in its terminal.
+
+### "Don't ask again" in Codex's terminal
+
+For a command, "Yes, and don't ask again" saves a rule in Codex's `rules` folder. **It applies to every later Codex session, in Harnu and
+outside it, not only to the one you answered in.** A command that matches runs outside the sandbox, with no question and no
+row in Needs you. A project you trust can bring such rules too, in its `.codex/rules`.
+
+**A read-only session obeys these rules as well**: a saved answer lets that command run outside the read-only limits, so it can
+change files. The session's hover card says so. To take an answer
+back, delete its line from `~/.codex/rules/default.rules`. Rules that forbid a command, or have Codex ask first, apply in
+every session too.
+
+For a file change, "don't ask again for these files" saves no rule: it holds in that session, and a later one asks again.
+
+### What a read-only session keeps
+
+Read-only is a limit with exceptions: commands you saved "don't ask again" for, and those a trusted hook allows, run outside it,
+without a warning.
+
+A conversation you open with `/new`, `/clear` or `/resume` in the terminal of a read-only session is read-only as well,
+except after a `/resume` with `goals` turned off: that conversation keeps the sandbox it had, with no warning. Codex saves read-only
+with the conversation: one you made elsewhere stays read-only when you open it outside Harnu, until you change it there in
+`/permissions`. `/permissions` can change it in the session too. When a session started read-only is in a conversation that can write, its
+row shows the warning triangle and "Started read-only, but this conversation can write files."
+
+This is also so for a past conversation that Codex kept as read-only, when you open it from the sidebar or fork it.
+
+**What runs in such a conversation before Harnu has set it follows your own Codex settings**, or for `/resume` what the
+conversation was saved with, so it can write if they let it. That is so for a prompt you send while Harnu has lost its
+connection to Codex, one that is faster than Harnu, or one for which Codex did not take Harnu's setting. Harnu cannot prevent this. The row then says "Started read-only, but it
+may have written files before Harnu could limit it." until you open another conversation there. From the next prompt on the
+conversation is read-only, unless Codex still does not take the setting. If Harnu cannot connect again at all, every conversation you open
+there follows your own Codex settings, and the row says "Started read-only, but Harnu can no longer limit it: it may have written files, and the next conversation there can too." until you open the session again. To rule it out for `/new` and `/clear`, make read-only the default in your own Codex settings.
+
+In any other session, `/new` and `/clear` start with the sandbox and the approvals of your own Codex settings, and `/resume` keeps
+those the conversation was saved with, as in a terminal outside Harnu.
 
 ## Where this fits together
 

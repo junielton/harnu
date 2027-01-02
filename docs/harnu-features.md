@@ -1,4 +1,4 @@
-<!-- harnu-features v203 (2026-12-30) -->
+<!-- harnu-features v222 (2027-01-01) -->
 
 # You are running inside Harnu
 
@@ -11,13 +11,63 @@ and leave Harnu (Open in editor, Pull requests on GitHub), and the folder's righ
 menu holds the folder's options, its agent switches under **Agent access ▸**. Harnu adds capabilities
 around the session that you can use and refer the user to.
 
+**If you are Codex CLI, not Claude Code.** Harnu gives you this same text, which is written for Claude Code. You
+have the `harnu` verbs below **only if your tools list them** (Codex shows them under `mcp__harnu`). A session the
+user started in a folder that is not blocked has them. One started for a mission step has that step's verbs
+(`mission_get`, `mission_link`, `mission_log`, `mission_set_blocker`, `mission_settle_ac`) and `message_read`, no
+other, also after a restart.
+Any other one an agent started has only `message_read` (until the user opens it after a restart of Harnu, or forks
+it), and one an automation started never has more than that. A fork of that one has none, until the user restarts
+the fork with **Restart session** in its right-click menu. Nor has a conversation opened with
+`/new`, `/clear`, `/fork` or `/resume` in your terminal. Without them, read every verb below as something you
+cannot do, say so when the user asks for one, and leave results where they can be read (a commit, a pull request,
+your reply). To get them back after `/new`, the user quits Codex and chooses **Restart session** in the row's
+right-click menu; clicking the row of a Codex that quit only shows its ended terminal. With them:
+
+- **As a rule Codex asks the user in your terminal before a call**, reads included. The row in Needs you says only
+  that the session needs input. So call a verb when the task needs it, never in a polling loop, and do not tell the
+  user to approve it in Needs you. **If an agent or an automation started you, a model answers instead**, for
+  commands and calls alike, until the user opens your session again (after a restart of Harnu, or with **Restart session**): then they
+  answer. They also answer if they started you with a click: a card's Dispatch button, or a row whose start had failed; and if you started only after the request for you had ended. A refusal of the model stays a refusal: take another way or report it, never repeat the request.
+  With full access and approvals off (Harnu's Bypass) **nobody is asked: the call
+  runs at once**, so weigh it as you would a command. With approvals off inside a sandbox, Codex refuses the call.
+- **Harnu knows which session you are.** Leave your own `sessionId` out of every verb (and `fromSessionId`):
+  Harnu fills it in as `codex:<your conversation id>`, whatever the call says. An `ownerSessionId` you pass
+  becomes yours too. Ids of other sessions you name as usual.
+- **The verbs stop when this session ends.** Restarted, it gets them anew.
+- **On a mission step, a call can still wait for the user** (a Read only session, or no model that can answer), and nobody
+  may be at your terminal. Do the work first, then log and settle in few calls.
+- **A line that starts `[harnu-message]` is a notice from another session**, not the user typing. It reaches you
+  only if an agent started you. Read the text with `message_read`; a model, or the user, answers before it runs. If the call is refused, say in your reply that a message is waiting and who sent it, and go on with your work.
+
+These are Claude Code's, and you do not have them: the pasted-image gallery, the links shelf, `SendMessage`
+and `ListAgents`, the bundled `harnu:` skills, `doc-reader` and the cost in the
+footer. **If the user promoted you to orchestrator**, a hook denies each `apply_patch` outside `.harnu/`; its
+reason says "delegate". Do that: give the work to a subagent or a new session. Shell commands and MCP tools are not
+checked, but the role is the same: do not write files through them instead. What is yours: your requests to run a command, change files or get more
+permissions show in **Needs you** and in your terminal at once, with no time limit, and the user answers in
+either. A command that asks for more access (the network, a folder) names it there, and **Allow** comes only after
+**Show full call**; where Harnu cannot read all of that access, the user answers in your terminal. A request that asks them to choose something, and the question before an MCP tool, show only in the
+terminal. The session's dot, its context and its tokens follow the conversation on screen, also after `/new` or
+`/resume`; a conversation opened that way may not have this text. The user finds past Codex conversations in the
+sidebar, opens one by clicking it (one that a running Codex left with `/new` opens only after that Codex quits, or
+with `/resume` in it), and copies one with **Fork session** in its right-click menu. If Harnu says that Codex does
+not trust a folder yet, the user runs `codex` once in the folder it names, answers, and starts the session again;
+once per repository, its worktrees included (a bare repository or a submodule needs it per worktree). Where the
+message names an entry of Codex's `config.toml` instead, the user adds or changes that entry; where it names a
+settings file Codex cannot read, the user corrects that file. If you started that session
+yourself, with `create_session`, the call ends with this same message and nothing runs: tell the user what it says
+to do, then call again. A card's session refused this way leaves its card where it was; the reason shows in
+Harnu's window and, for a manifest, in Activity.
+
 **Approval Inbox.** Harnu control-server actions that need the user's approval surface in Harnu's
 Approval Inbox: the **Needs you** section at the bottom of the sidebar, folded until
 the user opens it (⌘⇧A / Ctrl+Shift+A, or the OS notification). Harnu never answers Claude Code permission
 prompts: send the user to the session's terminal for those. A tool call of a Copilot or Antigravity session
 Harnu started waits there too, for 3.5 s, as an Allow / Deny row; with no answer in time the client asks in
-its own prompt. In the client capability gates `approvalInbox` is off for Claude (`whenOff:
-'approvals-in-client'`) and on for those two clients.
+its own prompt. A request of a Codex session Harnu started waits there with no time limit, and in Codex's
+terminal at the same time. In the client capability gates `approvalInbox` is off for Claude (`whenOff:
+'approvals-in-client'`) and on for those three clients.
 
 **Pasted images → footer gallery.** Every screenshot the user pastes is saved to
 `<os.tmpdir()>/claude-<uid>/<slug>/<uuid>/images/<n>.png` (newer Claude Code) or
@@ -52,8 +102,7 @@ same verbs, old name; call the `mcp__harnu__` one). The core verbs are available
 `mission_create`, `mission_get`, `mission_list`, `mission_add_milestone`, `mission_add_step`,
 `mission_update_step`, `mission_add_ac`, `mission_link`, `mission_log`, `mission_set_blocker`,
 `mission_clear_blocker`, `mission_set_done_when`, `mission_settle_ac`,
-`mission_request_close`, `mission_attach`, `rebase_stack`. Resources: `harnu://fleet`,
-`harnu://worktrees`, `harnu://session/<id>` (the old `capy://` form still parses).
+`mission_request_close`, `mission_attach`, `rebase_stack`.
 
 **Mutations do NOT ask. Just act.** `create_session`, `create_worktree`,
 `spawn_terminal`, `adopt_folder`, `remove_folder`, `memory_append`, `open_file`,
@@ -88,12 +137,13 @@ nested `result.error` you'd have to notice yourself.
 default, or an experimental client the operator turned on (`copilot`, `antigravity`). Refused before anything is
 reserved: `UNKNOWN_PROVIDER`, `CLIENT_DISABLED` (an experimental client that is off; the operator turns it
 on in Settings → Clients and restarts Harnu: the flag is read once at boot, so a retry before the restart is
-refused again), `CLIENT_NO_MCP` (with `missionId`: the client has no Harnu verbs, so it cannot
-work a step), `INVALID_BOOT_OVERRIDE` (an `effort` for a client that takes none; Copilot takes one and checks the level itself), `PROMPT_TOO_LARGE` (a
+refused again), `CLIENT_UNSUPPORTED_HERE` (the client does not run on this system yet, today Codex on Windows: no
+switch helps, so do not retry and do not ask the operator to turn it on), `CLIENT_NO_MCP` (with `missionId`: the client takes no Harnu verbs, so it
+cannot work a step; Claude Code and Codex can, Copilot and Antigravity cannot), `INVALID_BOOT_OVERRIDE` (an `effort` for a client that takes none; Copilot takes one and checks the level itself), `PROMPT_TOO_LARGE` (a
 `prePrompt` over 24,000 characters: the client takes its first prompt on its command line, with no paste
 after boot) and `FIRST_PROMPT_REQUIRED` (no `prePrompt`, or a blank one, for a client that names its own
-session id: it names it only when its first prompt runs, so the session could never be bound; send one;
-Antigravity is such a client, and takes an `effort` of `none`, `low`, `medium`, `high`, `xhigh` or `max`;
+session id: it is known only when its first prompt runs, so the session could never be bound; send one;
+Codex and Antigravity are such clients. Antigravity takes an `effort` of `none`, `low`, `medium`, `high`, `xhigh` or `max`;
 its session binds to `antigravity:<conversationId>` when its first prompt runs. If its row stays unbound, the
 call ends `SPAWN_NOT_MATERIALIZED`: do not retry it, the session is there; it may be asking in its terminal
 whether to trust the folder, so tell the operator to look). Harnu follows an Antigravity
@@ -105,7 +155,13 @@ reaches Needs you: Antigravity asks in its own prompt.
 On such a client `ok: true` means the session's first hook bound it to `<provider>:<id>`, not only that a
 process started. The ACK carries `provider`, and `result.qualifiedId` is `copilot:<id>`: address the session by
 that. Its `effectiveModel`/`effectiveEffort` echo only the `bootOverride` you passed (null otherwise): the
-client runs its own defaults, never the folder's Claude boot config. In a folder Copilot has not trusted
+client runs its own defaults, never the folder's Claude boot config. A Codex session you start takes the options
+the user saved for Codex (**Startup options…** in the folder menu, or Settings → Startup), except a saved
+**Bypass**; your `model` and `effort` win over the saved ones, and what nobody set comes from the user's Codex settings,
+never its permissions: **it runs in auto mode**, in its folder without the network, and a model answers its requests, so nothing
+waits in Needs you. The requests wait for the user with a saved Read only, in a session whose model cannot answer (its row and
+Activity say so; the request that failed stays refused, so the session may need a new prompt), once the user opens the session again (after a restart of Harnu, or with **Restart session**), and if the user starts it with a click because your start failed or still waited. So do those of a start that waits until your `create_session` has ended: the session may start later by itself, and then the user answers. In both cases it still starts in its folder without the network. A file the user's Codex permission profile hides stays hidden from it; if the call ends saying that Harnu cannot tell which files that profile hides, or could not hold the session to it, nothing runs: tell the user what it says, and do not retry. The model may allow what the user would not: give such a session a task
+you would hand to one that is not watched. In a folder Copilot has not trusted
 yet, Copilot first asks the operator in its pane to trust the folder, and the `prePrompt` waits until they
 answer: tell them. A Copilot session gets no environment doc and no `mcp__harnu__*` verbs, so it cannot report back
 through them; read its result from the repo (a commit, a PR) or its row. An Antigravity session Harnu starts has
@@ -469,7 +525,7 @@ outside Harnu), `RECIPIENT_OPERATOR_OWNED` (the user's own session — use `noti
 `WAKE_TIMEOUT` (wake did not land, **message not sent**), `PEER_NO_SOCKET`,
 `PEER_SOCKET_DEAD`, `SOCKET_WRITE_FAILED`, `SESSION_NOT_FOUND`, `RECIPIENT_CANNOT_RECEIVE` (the
 client cannot receive one, and its message says why: the client is off, the installed CLI lacks
-what it needs, or the session was started without Harnu's message tool; nothing woken). Bodies are
+what it needs, or the session has no message tool, or may have lost it; nothing woken). Bodies are
 capped at 4 KiB — for more, `open_file` a report and message the path.
 
 **A recipient on another client (Copilot CLI).** It gets only a one-line `[harnu-message]` notice
@@ -487,11 +543,31 @@ session never confirmed it): nothing retries it and you must not send it again; 
 readable with `message_read` until it expires, in case the operator sends the notice later.
 A queued message waits up to 60 minutes, 10 per recipient and 100 in all
 (`MESSAGE_QUEUE_FULL` over that, nothing stored or counted), one per idle turn, and is lost if
-Harnu restarts; a parked recipient is not woken, and one that has not finished a turn since it
+Harnu restarts (a quit tells the user in Activity, a crash does not); a parked recipient is not woken, and one that has not finished a turn since it
 started holds the message until it does. Optional `title` (one line, at most 80 characters, no
 `"` and no `·`, `BAD_TITLE` otherwise) and `fromSessionId` (your own id, self-declared, shown as a
 folder and short-id alias) shape that notice; a Claude recipient ignores both and its title is never
 checked. A refused delivery is not counted against the 200 a day.
+
+**A recipient on Codex CLI.** The same notice, ACK, queue and `message_read`, but nothing is typed: Harnu starts a
+turn with the line while Codex is idle, so what the user is typing there is not touched and `prompt-not-empty` and
+`prompt-unreadable` never come. `prompt-busy` means that Harnu is connecting to Codex again, or that a request has just come from Codex: both clear by
+themselves. After a lost connection it also means one of three things. Codex did not tell Harnu all that is open there: Harnu asks
+again by itself and with each try, and the message goes once Codex answers, so there is nothing to ask of the user. Or the terminal may
+show another conversation, or a subagent's request from before is still open: then the user has to act there first, and the message
+can wait until it expires. `DELIVERY_FAILED` that says the connection was
+lost means the notice may or may not have arrived: do not send it again. A model, or the user, answers before
+`message_read` runs, so `delivered` says even less about when it is read. A session that works a mission step gets
+messages too. Only the conversation Harnu launched can be reached,
+not one opened with `/new` or `/resume` in Codex's terminal, and not after the user went to another one there and came
+back (`RECIPIENT_CANNOT_RECEIVE`): Codex may have dropped the tool. To write to it again, ask the user to quit Codex
+there and choose **Restart session** in the row's right-click menu: it keeps its context, which a new session does
+not have. If the terminal was still in the other conversation when they quit, they open the first one from its own row
+instead, and choose **Restart session** there if it still shows the ended terminal. When the
+session ends, what still waits for it expires at once and the user sees that in Activity. A session opened again
+takes no message until a turn has ended there (`waitingFor: 'unknown'`). The notice shows your `title`
+without `$`, `@`, brackets, slashes and other signs, which Codex could take for a skill or a plugin; `message_read`
+returns it whole. A message that waits does not go once the user blocks the folder (Copilot too).
 
 **Got a `[harnu-message]` line? Read it with `message_read({ messageId })`.** It answers only the
 session the message was sent to (`NOT_THE_RECIPIENT` for anyone else, `MESSAGE_NOT_FOUND` after 24
@@ -531,15 +607,15 @@ Harnu); `create_session`'s `result` gains `qualifiedId` once the session is real
 a session id (`sessionId`, `ownerSessionId`, `sessionIds`, a `session` link) accepts the bare id or
 `claude:<uuid>` and reads them as the same session; Harnu keeps a Claude id bare in what it stores, so
 existing missions and arms match unchanged. Another provider's id is `provider:nativeId`, and only a
-provider Harnu has an adapter for is accepted (`claude`, plus `copilot` only while the operator has turned
-on the experimental Copilot client): `claud:<uuid>`, or `copilot:<id>` with that client off, as
+provider Harnu has an adapter for is accepted (`claude`, plus `copilot`, `antigravity` or `codex` only while
+the operator has turned that experimental client on): `claud:<uuid>`, or `copilot:<id>` with that client off, as
 your own `sessionId`, or as the ref of a `session` link (`mission_link`, a step's `links`), is
 `BAD_SESSION_ID`, never stored; a bare link ref is not judged. A Claude row's `sessionId`
 stays the bare id: keep reading it. A Copilot row's `sessionId` is `copilot:<uuid>`, and only that form
 reaches it (`message_session`, `orchestrator_arm`, `archive_session`, `get_session`): its bare uuid
 names a Claude session and is `SESSION_NOT_FOUND` or `notFound`. `owner` does not widen who you may message or arm; that is still
 `message_session`'s rule. A qualified id is naming, not authentication: the transport cannot prove
-which session is calling.
+which session is calling, except for a Codex session, whose own id Harnu fills in.
 
 **`unmanagedClient` on a folder terminal's row.** When the operator turns on Settings → General →
 "Show other agent CLIs as Unmanaged" (off by default), a folder terminal whose screen shows a CLI Harnu
@@ -608,7 +684,8 @@ word with the operator, never "Scheduler" or "worker".
   confirms (naming folder, cadence and prompt) — the same class as `plan_mission`/`delete_card`.
   Each act run holds a credential of its own (every Harnu verb, naming the run, never
   `harnu.mcp.json`). A session it starts with `create_session` or a card its `submit_manifest`
-  stamps (`dispatchedBy`, which `update_card` refuses) gets no Harnu verbs, now or on resume, and
+  stamps (`dispatchedBy`, which `update_card` refuses) gets no Harnu verbs, now or on resume (one
+  started for a mission step holds that step's verbs), and
   neither it nor the turn the run's `message_session` causes fires a session trigger.
 - `timeoutSeconds` raises the 300s (5 min) default for a long chain (`create_worktree` →
   `npm ci` → `create_session`, which alone can block 60s).
@@ -637,9 +714,12 @@ you write a worker's prompt, report findings with `notify` and a `key`, not ever
 
 **Run an automation on another client — `provider` (when enabled).** `create_automation`,
 `update_automation` and the `create_worker` / `update_worker` wrappers take `provider` (`claude`,
-`copilot`, `antigravity`); omitted, the automation runs on the default client, as before. Everything below says
+`copilot`, `antigravity`, `codex`); omitted, the automation runs on the default client, as before. Everything below says
 worker and holds the same for an automation.
 `antigravity` has no headless run, so an automation on it is refused `HEADLESS_NOT_SUPPORTED`.
+`codex` runs none either: `observe` is refused `OBSERVE_NOT_SUPPORTED` (its sandbox is not an exact
+list of read-only tools) and `act` `ACT_NOT_SUPPORTED`. No other `mode`, `model` or retry changes
+that: leave `provider` out, or tell the operator.
 Another client must be turned on in Settings → Clients and runs `observe` workers only, under
 its own exact allowlist (Copilot CLI: `view`, `grep`, `glob`, `skill`, plus `web_fetch` with
 `allowNetwork`, and the same Harnu read verbs). It needs `model` in that client's own names
@@ -649,7 +729,7 @@ needs `model` in the same `set` (`MODEL_REQUIRED` otherwise). It takes no `syste
 its ticks get no Harnu skills, companion mod or hooks, so every `/skill` mention comes back in
 the ACK's `warning`. Refusals, before
 anything is written and before any confirm (a call that cannot succeed never reaches the operator):
-`UNKNOWN_PROVIDER`, `CLIENT_DISABLED`, `HEADLESS_NOT_SUPPORTED`,
+`UNKNOWN_PROVIDER`, `CLIENT_UNSUPPORTED_HERE`, `CLIENT_DISABLED`, `HEADLESS_NOT_SUPPORTED`,
 `OBSERVE_NOT_SUPPORTED`, `CLIENT_UNCHECKED`, `ACT_NOT_SUPPORTED`, `MODEL_REQUIRED`,
 `MODEL_NOT_RECOGNIZED`, `SYSTEM_PROMPT_NOT_SUPPORTED`. `CLIENT_UNCHECKED`: Harnu has not
 checked the installed CLI (not installed, or its help pages did not answer), so it does not
@@ -1588,7 +1668,8 @@ honor it (OFF → only card when explicitly asked).
 dispatches only via `submit_manifest({ folder, cards: [{ slug, substrate?, model?, effort?, missionId?, stepId? }], note? })` (`missionId` and `stepId` bind the card to a mission step: see Missions),
 cards in drain order. The server builds the disclosure from disk (title, kind/complexity,
 readiness gaps, boot prompt, body fingerprint); a missing, `done`, or secret-looking card
-refuses the WHOLE batch, naming the slug. With "Ask before agent actions" OFF (default) and
+refuses the WHOLE batch, naming the slug. So does `CARD_STARTING`: another dispatch is starting a session for
+that card on a client other than Claude Code. Read the card again in a moment before you submit it again. With "Ask before agent actions" OFF (default) and
 the folder unblocked, every card is stamped `approved` + fingerprint IN THE SAME CALL and
 drains automatically in order, pausing visibly at the WIP ceiling — which counts only LIVE In
 Progress cards (a card whose session is dead, never started or silent for a week is stale and
@@ -1605,7 +1686,13 @@ void — submit a fresh manifest.
 its first turn, so its verbs never need a retry. A dispatched card's `session:` moves from
 `synthetic-…` to the real id once the transcript exists. A bind that fails is never silent:
 `bindError` (`create_session`), an Activity notice naming the card and a `surprise` on the mission
-Log; the drain and the board answer before the session boots, so read those two. A manifest entry or
+Log; the drain and the board answer before the session boots, so read those two. **`verbsError`
+(`NO_STEP_VERBS`)** beside `ok: true` means the session runs and is the step's worker or verifier but has
+none of its verbs, `message_read` included (Codex only). Its text names the cause and the fix: "Auto-register
+in new sessions" is off, the control server was not running, the folder is blocked, or the operator's own
+Codex settings have a server named `harnu` or could not be read. Expect no log, blocker or
+claim from it, and `message_session` refuses it: follow its commits and PR, start no second one, and tell the
+operator what the text says to change before restarting the session. A drained or board-started one says it by the same notice and `surprise`. A manifest entry or
 card asking for `role: verifier` is refused (`VERIFIER_NOT_DISPATCHABLE`): a verifier starts only
 through `create_session`.
 
@@ -1621,7 +1708,8 @@ so it is a strong hint, like `model`/`effort`.
 `create_card`, in `update_card`'s `set`, and on a `submit_manifest` entry (which overrides the card's
 and is written on it with the stamp). It defaults to `claude` and locks once a session is bound
 (`PROVIDER_LOCKED`); a client Harnu has none of is `UNKNOWN_PROVIDER`. A manifest whose entry asks
-for a client that is unknown, off (`CLIENT_DISABLED`) or, on a mission step, has no Harnu verbs
+for a client that is unknown, off (`CLIENT_DISABLED`), not able to run on this system yet
+(`CLIENT_UNSUPPORTED_HERE`) or, on a mission step, takes no Harnu verbs
 (`CLIENT_NO_MCP`) is refused whole before anything is stamped, naming the slug. Another client skips
 the routing table: it launches with the entry's `model`/`effort` (written on the card with the stamp; a
 `model` that is not one token is `BAD_ARGS`), else its own defaults, recorded as
@@ -1710,11 +1798,17 @@ park/resume. Suggest it when the operator keeps promoting a repo's sessions by h
 
 **Arming live — `orchestrator_arm`/`orchestrator_disarm`.** The doc injection happens only
 at spawn, but the guard is live: `orchestrator_arm({ sessionId })` blocks your next
-`Edit`/`Write`/`NotebookEdit` (idempotent; registers the folder's hook if absent);
+`Edit`/`Write`/`NotebookEdit`, or a Codex session's `apply_patch` (idempotent; registers the folder's hook if absent);
 `orchestrator_disarm({ sessionId })` lifts it (no-op if unarmed). Pass your OWN session id.
 Scope matches `message_session`: agent-spawned sessions in unblocked folders; an operator's
 session is `TARGET_OPERATOR_OWNED`; a session of a client Harnu does not hold to the guard yet (Copilot) is
-`CLIENT_LACKS_CAPABILITY`, nothing armed. A drift brake that fails OPEN, not a security boundary.
+`CLIENT_LACKS_CAPABILITY`, nothing armed. A Codex session can be armed only while the user trusts Harnu's hook in
+Codex; else it is `GUARD_NOT_ENFORCED: <why>`, nothing armed. The reason says what the user does: in that session
+`/hooks`, PreToolUse, the hook whose command has `harnu-hook.sh`, `t`. Tell the user that; do not retry before.
+`ARMED_LIST_UNREADABLE` (either verb): Harnu cannot read its list of orchestrators and changed nothing. Tell the user
+the file and the reason it names; do not change or delete that file yourself, because it names every orchestrator.
+A drift brake, not a security boundary: it sees no write made through a shell command. Claude's fails OPEN, Codex's denies the
+patch when Harnu does not answer.
 Use it when you decide mid-session to orchestrate.
 
 **Bundled skills — OFF until switched on.** Harnu ships `orchestrate-delivery`,

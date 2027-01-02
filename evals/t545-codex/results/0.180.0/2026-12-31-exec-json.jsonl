@@ -1,0 +1,5 @@
+{"type":"thread.started","thread_id":"01a2cc34-c5cb-71a1-9549-852a53765b8c"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"thinking aloud","phase":"commentary"}}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"the answer","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":1001,"cached_input_tokens":0,"cache_write_input_tokens":0,"output_tokens":11,"reasoning_output_tokens":0}}

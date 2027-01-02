@@ -99,6 +99,9 @@ export type SessionRef =
   most **512 events or 30 s** of events, whichever comes first, and replays them in their source order on
   `identity.bound`. An overflow or expiry drops the event, increments a counter the stall monitor can read, and the
   row shows "no signal" (§5). The spike held 13 events and dropped none; 512 is a ceiling, not a target.
+  Amended by T545 F5: it never holds an event of a session Harnu already knew, that is, one it bound before (also
+  when a re-key has released the binding since) or is resuming. Such an event is routed at once, so a cancel is not
+  held, then dropped, because another session of the client is starting.
 - **Matching on directory plus time stays forbidden** for dispatched sessions (RFC §6 item 3).
 - **On reconnect a server-shaped adapter re-reads what the stream does not replay.** In OpenCode 2
   `permission.asked` and `permission.replied` are not durable events (no sequence number), so pending approvals are
@@ -171,9 +174,51 @@ Decisions inside the vocabulary:
   adapter emits when its stream drops.
 - **`turn.completed.usage.scope` is required** (spike change 6). OpenCode 2 reports per-session totals
   (`session.usage.updated`, cumulative); Claude reports per turn. A per-turn view of a `session` reading is a
-  difference computed above the line, never by the adapter.
+  difference computed above the line, never by the adapter. The footer's number (T545 F5) comes from
+  `telemetry.updated.sessionTokens`, a running total: the telemetry store takes it when the state enters `working` or
+  `needs-input`, and shows the total now less that. So an adapter that sends it also says what a session had before its
+  first turn (Codex: 0 for a new thread; it tells a resumed one's count itself). A turn whose start is not known shows
+  no number, and an adapter that may have missed a turn's start (its connection was lost) says so with
+  `turnTokensKnown: false`, until it knows better or sees the next turn begin. When the total itself may lack tokens used
+  meanwhile, the adapter says so again as that next turn begins, for the turn would be counted from too low a total.
+- **The state of a client without hooks reaches the hub through the router** (added by T545 F5, `observeRouted`). It is
+  kept under the key the row has now, which the renderer, the fleet snapshot and the PTY's prune ask by, and its edge is
+  named `state.changed`, so no observer takes it for one of Claude's hooks. A client with hooks (`isHookSource`) is
+  skipped there: its state still comes through `ingestHook` alone. `unknown` drops the last state.
 - **`telemetry.updated`, `session.metadata.updated` and `subagent.*`** are the three events the RFC left to this
   ADR; they are settled in §8.
+- **An `approval.requested` opens an Inbox row only for a session Harnu runs** (added by T545 F5). A server can
+  outlive the process Harnu closed, or serve a launch that failed, and still ask. So the Inbox asks the PTY host what
+  it runs, and does one of three things:
+  - it **opens** the row when a live process of Harnu's runs the session;
+  - it **keeps** the request while a launch in flight, or a process whose id is not known yet, may still turn out to
+    be that session (at most 512 requests, the oldest dropped first), and judges it again when that settles;
+  - it **refuses** it otherwise. A refused request is never answered: the client's own prompt still asks.
+
+  When a launch settles or a process ends, the Inbox looks at its open event rows again and drops those of sessions
+  nobody runs. Hook rows are left alone. A session Harnu did not start opens a row as before, until a launch of that
+  client fails or a process of it ends before its id is known: from then on a request for an id Harnu never knew
+  could be the lost session's, so it opens no row until Harnu restarts.
+
+- **What an adapter whose requests come as events owes the Inbox** (added by T545 F5):
+  - Name the **native id** in every `approval.requested` and `approval.resolved`. A request that names only its row is
+    refused once that row has stood for more than one session, because old and new cannot be told apart: it was bound
+    to two, or it was started again after a session, a failed launch or a process that ended before its id came.
+  - Name both ids in the events of a launch or a resume, so a row whose binding is not there yet is still found.
+  - Emit `identity.bound` on every launch and every resume. The Inbox records a session only from that event, so a resume
+    that skips it leaves its rows open after the process exits.
+  - Emit nothing more for a row once its `launch` or `resume` has thrown. A late `identity.bound` cannot be told apart
+    from a session that really moved to a new id.
+  - Give a request of a subagent the native id of the session Harnu runs. Under the subagent's own id nothing ends its
+    row when the session ends. A request whose session is not known opens no row and gets no answer.
+  - Send `sessionCwd`, the folder the session runs in, and the call's own folder as `input.cwd`, links resolved in both.
+    The Inbox then counts the folder as shown only when the two are the same, and the row names it. An adapter that sends
+    no `sessionCwd` keeps the rule of the other clients.
+  - Resolve every open request as `cancelled` when its connection is lost, before any retry. An answer that could not be
+    sent is `expired`, never `allowed` or `denied`. Do the same when the host releases the session: a session that is
+    opened again at once keeps its address, so the host cannot tell the old rows from the new ones.
+  - A request that comes before the client's first probe waits in the host until the probe says whether the client takes
+    answers. It answers nothing meanwhile.
 
 ### 4. Commands out
 
@@ -209,7 +254,7 @@ export interface LaunchRequest {
 
 export interface LaunchResult {
   spec: ProcessSpec
-  /** Present when the id is known at launch (minted). */
+  /** Present when the id is known at launch: minted, or (T545 F3) returned by the adapter's own handshake. */
   nativeId?: string
 }
 
@@ -267,6 +312,72 @@ with `message_read`). `AdapterContext` gains `prompt` (`stateOf(ref)`, the hub's
 `delivered` may carry a `receipt` (`pid`, `socket`, `bytes`), which keeps Claude's `message_session` ACK
 unchanged.
 
+**The server port (amended by T545 F3).** `AdapterContext.servers` is where a server-shaped adapter runs its
+server. An adapter never spawns one itself: Harnu starts it through the spawn runner, in its own process group,
+and answers for stopping it. The port has four methods:
+
+- **`acquire(spec, holder)`** starts the server `spec.key` names, or joins it when it is running with the same
+  command and socket. It resolves once the server's Unix socket accepts a connection, and rejects when the server
+  cannot start, is not ready in time (10 s by default), would run on a socket path Harnu did not create, or when
+  Harnu is quitting. A key that is still stopping is waited for, never joined.
+- **`release(key, holder)`** drops one holder and answers `kept`, `stopped` or `unknown`. The last holder stops the
+  server: SIGTERM to its whole process group, SIGKILL to the group 3 s later whether or not the leader already
+  exited, then its socket file is removed. The group matters: the F1 spike saw a server's `git` children outlive
+  a pid-only kill.
+- **`onExit(listener)`** tells when a server ends, `expected: true` when the port stopped it. A server that exits
+  on its own has its group stopped the same way, and its holders are dropped.
+- **`servers()`** lists the live servers (key, pid, holders, start time) for measurement. There is no cap.
+
+The port stops at the socket's readiness on purpose. The framing on the socket is the client's (Codex speaks
+WebSocket over it), so each adapter opens its own protocol connection and the port sends the server nothing.
+
+**The two-phase launch (amended by T545 F3).** A client that returns its own id may learn it before its TUI
+exists. Its adapter does both phases inside `launch`: it acquires a server, creates the session over the protocol,
+emits `identity.bound` from that answer, and returns the TUI's `ProcessSpec` with `LaunchResult.nativeId`, which
+the host keeps for a returned-id client. The host arms the pre-binding buffer (§2) **before** it calls `launch`,
+because events race the handshake on the same socket. When `launch` throws, the host disarms the row, so no event
+waits for an identity that will not come, and calls `release` for what the launch acquired. Amended by BUG-24:
+when that leaves no launch of the provider awaiting an identity, what was held is delivered at once by native id,
+in source order, whether the launch failed in its handshake or when its process started. While another row still
+awaits, it stays held, and once that row binds, what names a third session still waits and is dropped at the
+maximum age. The failed session's own early events cannot be told from another session's, but a request among them
+opens no Inbox row, also when the server is shared and still runs (§3, amended by T545 F5). Of two launches of one
+row in flight, only the last to fail disarms and releases the row.
+
+**A row stays bound to a session that runs** (added by T545 F5). Of two launches of one row, one can bind it and then
+fail, or run and end first. When no launch of the row is left in flight, the host binds the row again to the session
+its live process runs, and that session keeps its pending requests. A failed launch that leaves nothing running
+gives up the binding it made.
+
+**A running row can move to another session of its client** (added by T545 F5). A client's own terminal can open another
+session on the same process: `/new` in Codex. The adapter then emits a second `identity.bound` for the row, and the host
+takes the new id for the running process, so the state, the tokens, the requests and the next resume are the new
+session's. It may do so only when all of this holds:
+
+- the row's own process runs, and no launch of the row is in flight (the host ignores the id otherwise: it is the launch's);
+- the operator opened the session in the row's terminal, and the client says so. A subagent's session, one the client
+  opens for itself and one nobody can place never move a row;
+- no other row holds the session, and the row keeps holding the ones it left until it closes, so two rows never stand
+  for one session.
+
+The adapter resolves the left session's open requests as `cancelled` first. The Inbox does the same for the address that
+was left, and refuses what still comes from it.
+
+**A new row opened again resumes the session it had, when its client names its own sessions** (added by T545 F5). The
+binding is spent when the process ends, so the row keeps the id, and whether the client chose it (`idFromClient`, sent
+with every `identity.bound` from the client's static manifest). The row never asks a probed manifest: a probe may not have
+answered, or may have failed. A second launch would start another session and send the first prompt again. The
+prompt goes along only while no terminal of the row ever opened, which the host notes as soon as main returns one, also
+for a launch it then stops. So a launch that failed after its client named the session is resumed with the prompt, and a
+row whose terminal opened and that never got an id starts afresh without it, since nobody can say whether it ran.
+A client that takes Harnu's id is launched as before, since that id may name no session yet. For the same reason only a
+row whose client chose the id stops counting as a blank new row.
+
+**A launch whose row went away is stopped as soon as it is there** (T545 F5, every client). Closing, dismissing or
+restarting a row can come while the launch still runs. The host then kills the process when main returns it, and a new
+launch of the same row waits for that. A folder that is removed, or that a reload of the model no longer finds, stays
+listed while something starts in it (BUG-13), so its launch goes on.
+
 How this departs from the RFC's command list, and why:
 
 - **`injectInstructions`, `registerMcpServer` and `restrictTools` fold into `LaunchRequest`.** Every known
@@ -279,8 +390,19 @@ How this departs from the RFC's command list, and why:
   rules (`deny edit *`, `allow edit .harnu/*`, plus the same for `shell`). An adapter with a per-call hook (Claude's
   `PreToolUse`, served by `guard.mjs`) implements the policy by evaluating it per call. `null` clears it.
 - **`stop`, `park` and `archive` become one `release(ref, why)`.** The PTY host closes the PTY; the adapter then
-  drops its routing and any per-session client. `release` **never stops a server** (§6). `wake` is not a separate
-  command: it is `resume` with the parked history, as the RFC itself says.
+  drops its routing and any per-session client. `wake` is not a separate command: it is `resume` with the parked
+  history, as the RFC itself says. Amended by T545 F3: the host calls `release` when an agent session's process
+  ends (`park` for a hibernation, else `stop`; the PTY host does not send `archive` yet), and after a failed launch
+  or PTY spawn (`stop`). It does not call it for an old process of a row that was reopened, since the new process
+  holds under the same row. `release` **stops a server only through the port, and only when no holder is left**
+  (§6).
+  Amended by BUG-24: the host routes no `session.ended` for that old process either, during the relaunch or
+  after it. A row counts as reopened by the key it had when it closed, since a re-keyed session keeps its first
+  row id, which still routes to the address the new process holds. The host drops what is the old row id's alone
+  (binding, awaiting launch, signal watch), and if the relaunch fails it routes the held end then. It also clears
+  the old session's event rows when no live or resuming session holds their address, since after a re-key the new
+  bind cannot find them; this answers nothing and leaves hook calls. The old
+  process's pending requests on the same session stay until the client settles them or the new process ends.
 - **A deny can end the turn** (spike change 2). `answerApproval` returning `denied` says nothing about the turn
   going on: in OpenCode 2 a reject interrupted the whole turn (`session.execution.interrupted`). The Inbox expects
   `state.changed → idle` and `approval.resolved { by: 'cancelled' }` for every other pending request of that turn.
@@ -316,11 +438,17 @@ How this departs from the RFC's command list, and why:
 | OpenCode 2  | 10 s | The event stream is open before launch, and `session.created` arrived within milliseconds in the spike. A server Harnu starts was listening before the harness's fixed 3 s wait ended (the listen itself was not timed), so 10 s covers a cold server. |
 | Copilot     | 30 s | Provisional, hook-shaped like Claude. Set from a measurement in D1.                                                                                                                                                                                    |
 | Antigravity | 10 s | Measured (T545 E4, agy 1.5.30): ten cold launches, ptyCreate to the first hook, p99 2381 ms, so 3 × p99 rounded up to 5 s. The first event is the `SessionStart` hook, which fires on the first prompt (A6), so M counts from the first prompt.        |
+| Codex       | 5 s  | Measured (T545 F5, Codex 0.180.0): ten cold launches, ptyCreate to `identity.bound`, 492 ms at most, so 3 × that rounded up to 5 s. The first event is Codex's answer to `thread/start` or `thread/resume`, on Harnu's own connection.                 |
 
 Where M starts is declared too (`liveness.countsFrom`, added in T545 E5): `launch` (the default) or
 `first-prompt`. A `first-prompt` client is armed at the first Enter Harnu writes into its PTY, or at launch when
 its first prompt is on the command line, so an idle session nobody has prompted never shows "no signal". The clock
 stays in Harnu's signal monitor for every adapter; only its start moves.
+
+Codex's M is a formality today. Its adapter tells `session.started` only once Codex has answered, together with the
+thread's state, so the clock starts and stops at once. A Codex that hangs at its start ends in a launch error after the
+adapter's own time limits (10 s for the server, 30 s for a request), not in "no signal". M would show only for an
+answer whose state Harnu does not know.
 
 The rule for setting M: three times the measured cold-start p99 on the reference fleet (P8), rounded up to 5 s,
 floor 5 s, ceiling 60 s. The ceiling keeps "no signal" visible before `create_session`'s own deadline. Until C5
@@ -337,10 +465,12 @@ decided: OpenCode 2 has no endpoint that lists connected clients and no attach o
 
 1. **Harnu never stops a server it did not start.**
 2. When the user's own per-user background service is running, the adapter **prefers it** (with the consent in §7).
-3. A server Harnu starts lives as long as Harnu (`serve --stdio` ties it to its parent) or until the operator stops
-   it from the UI. Harnu never stops it on its own to save resources.
-4. `release` acts only on the session's PTY and Harnu's routing, which the spike showed is enough for park and
-   resume (check 5).
+3. A server Harnu starts through the port (§4) lives until its last holder lets go, it exits on its own, or Harnu
+   quits. `serve --stdio` is one case of this, where the parent's life is the hold. On quit every server's process
+   group gets SIGKILL at once, with no grace period. (Amended by T545 F3.) It starts with the same environment as
+   the terminal, the login shell's PATH included. (Amended by T545 F5.)
+4. `release` acts on the session's PTY, Harnu's routing and the adapter's hold on its server. For park and resume
+   the spike showed the first two are enough (check 5). (Amended by T545 F3.)
 
 ### 7. External sessions and adapter secrets (spike changes 5 and 7)
 
@@ -368,10 +498,11 @@ sessions it cannot attribute are not shown as top-level rows.
 
 **`telemetry.updated`.** One event carrying a `TelemetryReading`: the fields of `SessionTelemetry` that are not
 Claude's status-line plumbing (`contextPercent`, `contextWindowSize`, `costUsd` with a `costScope` of `turn` or
-`session`, `effortLevel`, `modelId`, `modelName`, `rateLimits`), every field optional. The telemetry store merges
+`session`, `sessionTokens` and `turnTokensKnown` (T545 F5), `effortLevel`, `modelId`, `modelName`, `rateLimits`), every field optional. The telemetry store merges
 per field and keys rate limits by provider, since they are account-wide. Claude's status line
 (`parseStatusLineBlob`) and the companion part become the Claude adapter's sources of this event; nothing above
-the line reads a status line. A provider that sends no telemetry leaves the footer empty for its rows, and
+the line reads a status line. A client other than Claude has records of its own in the store (T545 F5): they reach the
+footer, and never the fleet figure, usage history or the cache on disk. A provider that sends no telemetry leaves the footer empty for its rows, and
 `usage: 'none'` hides the usage panels.
 
 **`session.metadata.updated`.** One event carrying `{ title?, branch?, model?, cwd? }`, each optional, so that no
@@ -525,12 +656,66 @@ from the spike:
   `adapter:<provider>.<job>`, built by `adapterOwner(provider, job)` in `src/main/monitor/stall-owner.ts`, with
   the owner kind `job`, so the System Monitor shows it with the labels it already has. The jobs today are `list`
   (the session listing, its 30 s timer included), `boot-watch` (one tick of a session's boot watch),
-  `hook:<event>` (one hook request on `/agent/<provider>/…`, parsed, normalized and handed on),
+  `hook:<event>` (one hook request on `/agent/<provider>/…`, parsed, normalized and handed on; for a guard hook,
+  parsed and judged), `events` (one chunk of a server's socket: its frames parsed, filtered and handed on),
   `headless-parse` (reading an automation run's output), `launch` (building a launch), `hook-check` (a client's hook self-check), `boot-check` (the check at
   start that each kept session still exists) and `ledger-save` (writing the kept sessions; both from
   `own-session-ledger.ts`, T545 E10). Reading that file is one job for every client, so its owner is
   `ledger:own-sessions.load`. `withOwner` covers synchronous code only: the awaited half of a job is named by the
   watchdog's sampled stack, as for every other owner.
+
+#### Amendment log
+
+- **2026-12-26, T545 F3:** §4 gains the server port (`AdapterContext.servers`) and the two-phase launch, and says
+  when the host calls `release`; §6 rules 3 and 4 follow.
+- **2026-12-27, BUG-24:** §4 says a reopened row's old process routes no `session.ended`, and that a failed
+  launch delivers what it held.
+- **2026-12-29, T545 F5:** §2's buffer never holds an event of a session Harnu already knew; §3 says when an
+  `approval.requested` opens a row and what an adapter owes the Inbox; §4 says a failed launch's request opens no row,
+  and that a row stays bound to a session that runs.
+- **2026-12-29, T545 F5 (Codex launch):** §3 says how the state of a client without hooks reaches the hub and how the
+  tokens of a turn are counted; §4 says what a new row opened again resumes, and what becomes of a launch whose row
+  went away; §6 says which environment a server gets;
+  §8 gives `TelemetryReading` a `sessionTokens` and a `turnTokensKnown`.
+- **2026-12-29, T545 F5 (Codex approvals):** §3 adds `sessionCwd` and `reason` to `approval.requested` and says how an
+  adapter tells a subagent's request and a lost connection; §4 says when a running row moves to another session.
+- **2026-12-30, T545 F5 (Codex listing):** Codex lists its sessions through a server: a running one, or one started for
+  the question, whose answer then stands for 10 minutes. A row that moves to another session takes its state and tokens
+  along, and the session it left is listed by itself. `fork` is a way to launch (`fork` beside `launch` and `resume`), offered where the
+  manifest says so. `instructionInjection` decides whether a launch carries Harnu's instructions
+  (`LaunchRequest.instructions`), so Copilot and Antigravity launch as before. §5 has Codex's measured deadline.
+  Codex takes them in place of the operator's own `developer_instructions`, so its adapter reads those first and sends
+  both, or leaves Harnu's out when it cannot tell what the operator's are.
+  `mcpRegistration` is `launch` for Codex. A command it runs can read its server's environment
+  ([study](../studies/T545-F5-codex-0.180-recheck.md), L5), so Codex never gets Harnu's own token. Each launch gets a
+  random bearer that the control server knows only in memory and refuses once the session's process, terminal or
+  server is gone, or Harnu is. It grants what an ordinary client may do; the server fills in the session's own id and
+  records its calls under it. Codex's config hides the variable from commands, except in a thread its terminal opens. A command outside
+  the sandbox can also read it from the server's process, and so can the operator's own `notify` and hooks. A session
+  an automation's run started is kept without the server by its address (`codex:<id>`), also after a restart or
+  a first start that failed. A fork of it opens without the server too, and is the operator's own session once it is opened
+  again. `LaunchRequest.mcp.leftOut` is how an adapter says that a session starts without the server after all: the
+  bearer ends there.
+- **2026-12-30, T545 F5 (Codex folder trust):** a new Codex session that could write starts only where the operator
+  trusts the folder. Codex has no request that tells, so the adapter asks a second Codex, for a moment, in a home of
+  Harnu's own that holds only the operator's list and, outside git, their `project_root_markers`
+  ([study](../studies/T545-F5-codex-0.180-recheck.md), T1). It is first asked about a folder nobody trusts, a repository
+  of its own, so nothing above Harnu's data folder counts for the answer. It adds
+  131 ms at the median (134 ms where the project has a `.codex`); the 5 s of §5 stand. `ServerSpec.ownEnv` gives such a server none of the operator's
+  environment but what finds programs.
+- **2026-12-31, T545 F10 (messages to Codex):** `receivesMessages` is true for Codex. Its `deliverMessage` starts a turn
+  with the notice on the session's own connection, only while the thread is idle, so nothing is pasted and no screen is
+  read. The message's id goes with it (`clientUserMessageId`), so a send whose answer was lost is looked up in the thread
+  and never repeated. A session an agent launched gets a server credential as F5's, narrowed to D7's `recipient`
+  role (`LaunchRequest.mcp`, not `messageTool`: Codex returns its id only after the launch); one of a mission step
+  (F7) keeps its step's role and holds `message_read` beside it. One key has one scope, never two. A client without
+  hooks tells no end of its own, so the queue takes it from the router: `session.ended` but for a park, and
+  `provider.error` with `disconnected`. An end is the end for every conversation the row had (`/new`). Codex loads what
+  `$name`, `[$name](path)` and `[@name](plugin://…)` in a user turn name, so the line keeps only letters, digits and
+  plain punctuation of a title. After the terminal went to another conversation the session gets no message, also once it
+  went back: Codex unloads a conversation that no connection followed for a minute, Harnu's tools with it, and says nothing
+  (`evals/t545-codex/mcp.mjs`). The queue asks again, for every client, whether the folder is blocked or the client is
+  off when a message goes.
 
 ### 11. IPC: rename once, no alias layer
 

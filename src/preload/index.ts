@@ -62,7 +62,7 @@ import type {
   ExistingWorkMatch
 } from '../main/worktree-core'
 import type { PendingApprovalWire, ApprovalResolvedBy } from '../main/approval-parse'
-import type { IdentityBoundWire } from '../main/adapter-router-ipc'
+import type { IdentityBoundWire, IdentityReleasedWire } from '../main/adapter-router-ipc'
 import type { SessionSignalWire } from '../main/session-signal'
 import type { NotifyPayload, PtyHostEvent, PtyHostNotice } from '../main/notifications'
 import type { SpeechSayRequest, SpeechSayResult } from '../main/speech'
@@ -185,6 +185,7 @@ import type {
   RoadmapPeekResult,
   RoadmapWriteCode,
   RoadmapDispatchPlan,
+  CardTakenCode,
   RoadmapMergeEvidence
 } from '../main/roadmap-ipc'
 // Reaper cleanup engine wire types (T5/T6). `scan-core.ts` and `reaper-core.ts`
@@ -408,6 +409,7 @@ export type {
   RoadmapPeekResult,
   RoadmapWriteCode,
   RoadmapDispatchPlan,
+  CardTakenCode,
   RoadmapMergeEvidence
 } from '../main/roadmap-ipc'
 export type {
@@ -570,7 +572,7 @@ export type { StagnationVerdict } from '../main/claude-reader'
 
 // Approval Inbox for Copilot and Antigravity gates (T545 stp-18). Pure module shapes.
 export type { PendingApprovalWire, ApprovalResolvedBy } from '../main/approval-parse'
-export type { IdentityBoundWire } from '../main/adapter-router-ipc'
+export type { IdentityBoundWire, IdentityReleasedWire } from '../main/adapter-router-ipc'
 export type { SessionSignalWire } from '../main/session-signal'
 
 export type { ClaudeRelease } from '../main/claude-changelog-parse'
@@ -712,6 +714,8 @@ interface PtyCreateOpts {
    * treats it as `'operator'` (fail closed).
    */
   spawnedBy?: 'operator' | 'agent'
+  /** T545 stp-11: the ticket main sent with an agent's request, given back once with its start. */
+  agentStart?: string
   /**
    * T545 D1: launch an experimental agent client (one the `experimentalClients` flag turned on)
    * through its adapter. Only with the default `kind`; with a `sessionKey` (a sidebar row of that
@@ -720,6 +724,8 @@ interface PtyCreateOpts {
   agent?: {
     provider: ProviderId
     resumeNativeId?: string
+    /** T545 F5: start with a copy of this native session. */
+    forkFromNativeId?: string
     model?: string
     effort?: string
     posture?: Posture
@@ -2238,6 +2244,14 @@ const api = {
     slug: string
     labels: BootPromptLabels
   }): Promise<RoadmapDispatchPlan> => ipcRenderer.invoke('roadmap:planDispatch', args),
+  // T545 F7: hold a card on another client while its session starts, so no second dispatch starts one too.
+  roadmapHoldCard: (args: {
+    folder: string
+    slug: string
+  }): Promise<{ ok: true; hold: string } | { ok: false; code: RoadmapWriteCode | CardTakenCode }> =>
+    ipcRenderer.invoke('roadmap:holdCard', args),
+  roadmapLetGoCard: (args: { hold: string }): Promise<{ ok: true }> =>
+    ipcRenderer.invoke('roadmap:letGoCard', args),
   // T130 S4 (M8-Generate, E8): the SAME auto-vs-confirm gate as planDispatch —
   // "no new free path" — building the 3-tier GENERATOR prompt for the
   // requested artifact instead of the card's own boot prompt.
@@ -2683,13 +2697,19 @@ const api = {
   // Stream: a client's tool call is held for the operator.
   onApprovalPending: (cb: (a: PendingApprovalWire) => void): (() => void) =>
     subscribe('hook:approval:pending', cb),
-  // Stream: a held call left the queue: answered in Harnu, timed out, or its session ended.
+  // Stream: a held call left the queue: answered in Harnu or in the client, timed out, or its session ended.
   onApprovalResolved: (
     cb: (p: { requestId: string; by: ApprovalResolvedBy }) => void
   ): (() => void) => subscribe('hook:approval:resolved', cb),
-  // Answer a held call. { ok: false } = it already settled (a late click answers nothing).
-  hookRespond: (requestId: string, decision: 'allow' | 'deny'): Promise<{ ok: boolean }> =>
-    ipcRenderer.invoke('hook:respond', { requestId, decision }),
+  // Answer a held call. { ok: false } = the click answered nothing, and `reason` says why. No reason =
+  // the request already timed out (a hook row's late click).
+  hookRespond: (
+    requestId: string,
+    decision: 'allow' | 'deny'
+  ): Promise<{
+    ok: boolean
+    reason?: 'expired' | 'closed' | 'answered-in-client' | 'not-offered' | 'failed'
+  }> => ipcRenderer.invoke('hook:respond', { requestId, decision }),
   // The calls held now (re-hydrates the queue after a renderer reload).
   approvalsList: (): Promise<PendingApprovalWire[]> => ipcRenderer.invoke('hook:approvals:list'),
 
@@ -2698,7 +2718,7 @@ const api = {
   onIdentityBound: (cb: (b: IdentityBoundWire) => void): (() => void) =>
     subscribe('adapter:identity-bound', cb),
   // Stream: main dropped a row's binding (it migrated, or its PTY exited).
-  onIdentityReleased: (cb: (p: { harnuSessionId: string }) => void): (() => void) =>
+  onIdentityReleased: (cb: (p: IdentityReleasedWire) => void): (() => void) =>
     subscribe('adapter:identity-released', cb),
   // Every binding main holds (re-hydrates the store's binder on renderer reload).
   identityBindings: (): Promise<IdentityBoundWire[]> => ipcRenderer.invoke('adapter:bindings'),
@@ -3316,6 +3336,9 @@ const api = {
   orchestratorDisarm: (sessionId: string): Promise<void> =>
     ipcRenderer.invoke('orchestratorGuard:disarm', sessionId),
   orchestratorListArmed: (): Promise<string[]> => ipcRenderer.invoke('orchestratorGuard:list'),
+  /** T545 F6: ask the session's client whether the guard can hold it; the answer is a session signal. */
+  orchestratorRefreshGate: (sessionId: string): Promise<void> =>
+    ipcRenderer.invoke('orchestratorGuard:refresh', sessionId),
 
   // BUG-54 (D8): the terminal ledger's last-shutdown record. `errored`/`done`
   // states themselves need no new channel — they restore over the existing
@@ -3405,6 +3428,8 @@ const api = {
      */
     adopted: FolderAdoptedWire
     warnings: string[]
+    /** The branch this call made, or null when it made none. */
+    createdBranch: string | null
     /** BUG-40 §3.5 / BUG-50 absorbed: non-blocking slug-collision warning. */
     existingWork?: ExistingWorkMatch[]
   }> => ipcRenderer.invoke('worktree:create', args),

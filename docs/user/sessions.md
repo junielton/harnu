@@ -22,7 +22,7 @@ A session row in the sidebar reads, left to right: its status dot, its title, th
 
 - **No age, context or branch** on the row: hover it and the preview shows them.
 - **Mission chip.** The session leading a mission shows **⚠ n**, the number of things that mission is waiting on you for. Hover the row to read the mission's progress and that count, for example **2/5 · ⚠ 7**, drawn over the end of the title; the tooltip says it in words.
-- **Orchestrator crown**, in its own place at the far right.
+- **Orchestrator crown**, in its own place at the far right. A [Codex session](#codex-cli-sessions-experimental) can show a warning triangle there: point at it to read what it warns about.
 - **Subagents and teammates.** A count chip appears on hover. Click it to list or hide them under the session. Teammate sessions use the same status marks as other session rows, including the moon for hibernation and the outlined dot for archived sessions.
 
 Hover a sidebar row, select a session, or move to a row with the keyboard and its label brightens. A bar on the left marks the row, with an accent colour for selection and a thicker bar for keyboard focus. The row has no highlight box.
@@ -60,7 +60,7 @@ The **+** at the end of the chips opens the client menu. It lists the clients yo
 
 `Cmd/Ctrl+N` starts a session on the folder's default client, which you set in the folder's **Startup options…** (the **Default client** row, shown while two or more clients are on).
 
-A session on another client has a small robot icon at the right end of its row, with the tooltip "Copilot CLI · Experimental".
+A session on another client has a small robot icon at the right end of its row, with the tooltip "Copilot CLI · Experimental". When you promote it to orchestrator, the crown takes that place.
 
 ## Sessions of another client
 
@@ -68,7 +68,7 @@ With an experimental client on (today the GitHub Copilot CLI, see [Settings → 
 
 Copilot cannot do everything Claude Code does, so Harnu hides what would not work on its rows instead of showing something wrong:
 
-- The right-click menu has no **Fork**, no **Promote to orchestrator** and no **Remote control**. **Open to side**, **Delete**, the transcript copies and the context digest are hidden too when Harnu cannot read that client's transcript, as with Copilot. **Restart** stays on a running Copilot session, since Copilot can resume its own sessions. **Copy resume command** copies the client's own command (`copilot --resume …`).
+- The right-click menu has no **Fork**, no **Promote to orchestrator** and no **Remote control** (a Codex session has the first, and [the second once you trust Harnu's hook](#a-codex-session-as-orchestrator)). **Open to side**, **Delete**, the transcript copies and the context digest are hidden too when Harnu cannot read that client's transcript, as with Copilot. **Restart** stays on a running Copilot session, since Copilot can resume its own sessions. **Copy resume command** copies the client's own command (`copilot --resume …`).
 - The task dot reads **unknown** (a dashed ring) until the session reports something live, because Harnu cannot read Copilot's history to tell whether it finished or is waiting. It never shows a guessed "idle". A Copilot session you never sent a prompt to has nothing to resume: selecting it shows **Nothing to resume yet**, not a cloud session.
 - The footer shows no cost and no context for the row, and no "no data yet" note, since Copilot sends none.
 - No subagents are listed under the row.
@@ -81,6 +81,97 @@ What is hidden comes from what the installed client says it supports, so a newer
 **Antigravity's hook accepts answers only from Harnu.** An approval or the environment doc counts only when it carries proof made with a secret that Harnu keeps in a file of its own and never sends. On macOS and Linux only your user can read that file; on Windows your account, administrators and the system can. Another program on your machine that takes Harnu's port cannot fake the proof (one that can read the file, such as any program running as your own user, can). On macOS and Linux the hook needs `openssl`, `sha256sum` or `shasum`, which they normally have; on Windows it needs none of them. Without what it needs, or without the file, it denies the tool call and adds no environment doc.
 
 **Antigravity CLI (experimental) lists only the sessions Harnu started.** Antigravity keeps the folder a conversation belongs to only in its own database, which Harnu does not read, so an `agy` conversation you started in your own terminal does not appear in the sidebar. A conversation Harnu started or resumed shows under the folder Harnu started it in as soon as Antigravity reports its id, at its first prompt. It stays listed after it ends and after Harnu restarts, so you can resume it from the sidebar: Harnu keeps a short list of these conversations (their ids and folders only) in `own-sessions.json` in its own data folder. When Harnu starts, it drops a conversation whose folder Antigravity has deleted (`~/.gemini/antigravity-cli/brain/<id>`). If Harnu cannot read Antigravity's conversation folder, it keeps the rows as they are instead of removing them.
+
+### Codex CLI sessions (experimental)
+
+On macOS and Linux (Codex [does not run on Windows yet](settings.md#clients)), turn Codex CLI on in [Settings → Clients](settings.md#clients) and restart Harnu. Then pick it under **Run with** in the New session dialog. An agent can start one too, and so can a [roadmap card](roadmap-board.md#a-cards-client).
+
+**A folder Codex does not trust yet.** Plain `codex` asks whether you trust a folder; started by Harnu it would trust it without a question. So Harnu starts no new session that could write there. It says which folder it is: open a terminal in it, run `codex` once and answer, then start the session again, with **+ New session** or from the row that is already there. You do not have to restart Harnu. Once per repository is enough: every worktree of it, wherever it is, starts from then on. An exception is a repository that git does not keep in a folder named `.git` (a bare repository, a submodule, one made with `--separate-git-dir`): there Codex wants an answer for each worktree. If your Codex settings mark the folder as untrusted, Harnu says that instead. In two cases answering `codex` does not help, and Harnu names the entry to add to Codex's `config.toml`, such as `[projects."/work/example/notes"]` with `trust_level = "trusted"`: where Codex trusts only a part of a project's `.codex` folders, and outside git below a folder that has one of your `project_root_markers`. There Codex asks about the folder with the marker, and then trusts only that one. One exception to know: a folder that you do trust is still refused while a `.codex` above it, up to the repository or the folder with the marker, is not trusted; Harnu then names the entry for that one. If Codex cannot read its own settings, or those of a project you trust, Harnu names the file to check. A read-only session, a past conversation and a fork open without this.
+
+**Past sessions are in the sidebar.** Your Codex conversations show under their folder, also the ones you started in your own terminal. Click one to open it again with its history on screen. A conversation that is open in a plain terminal cannot be opened in Harnu at the same time, nor for about a minute after you quit it there: Codex keeps it that long. **Fork session** works meanwhile. A conversation appears once it has its first turn; one you made with `codex exec` does not appear. While a Codex session runs in Harnu, the list is checked every 30 seconds. While none runs, Harnu asks Codex again after 10 minutes, or at once when you rescan, because each question starts a Codex server for a moment. Listing never changes a conversation.
+
+**The row follows Codex's terminal.** When you open another conversation there, with `/new`, `/clear`, `/fork` or `/resume`, the row becomes that conversation: the dot, the footer and the approvals are those of what is on screen, and after Codex quits, **Restart session** in the row's right-click menu returns to it. The conversation you left gets a row of its own once Codex lists it. While that Codex still runs, clicking the row it left says that the session is already open: go back to it with `/resume` in the same terminal, or quit that Codex first. Harnu names a conversation you open with `/new` (after the folder, then after its first prompt), so that it can open it again. Two cases it misses, and the row then stays on the conversation it had until you open another:
+
+- a `/resume` while Codex's `goals` feature is switched off in your Codex settings. In a conversation made outside Harnu, [a model can then answer in your place](approval-inbox.md#who-answers), and Harnu shows neither a request nor a warning;
+- a `/resume` back to a conversation the row had shown before, in the few seconds in which Harnu reconnects to Codex. Any other conversation you open in those seconds gets the row when Codex starts to work in it.
+
+**Fork session**, in the row's right-click menu, makes a copy of the conversation in a new row and opens it. If the session you came from stays on screen, click the new row: the copy is made when it opens. The original stays as it was. The copy has the same name as the original until you rename it.
+
+**Codex is told that it runs inside Harnu**, with a [short text of its own](agent-control.md#harnus-verbs-in-a-codex-session-experimental); it reads the rest from Harnu when it needs it. The text comes after your own `developer_instructions`, from your Codex settings or from those of a project you trust. If Harnu cannot tell which of yours count, it leaves its own text out: when your Codex settings cannot be read, or when the folder has `developer_instructions` of its own and Codex does not trust it yet. A conversation you started outside Harnu, or with `/new` in the terminal, keeps the instructions it began with, and so does a fork. Once you have opened its row, it gets Harnu's text when Codex next compacts it.
+
+**Codex can use Harnu's verbs**, such as opening a file beside your work or reading project memory. As a rule it asks you in its terminal first; with full access and no approvals (**Bypass**) it does not. See [Harnu's verbs in a Codex session](agent-control.md#harnus-verbs-in-a-codex-session-experimental) for that, for when a session has none, and for what a command can see.
+
+**Approvals.** Answer Codex's requests in **Needs you** or in its terminal, whichever you like; see [Codex requests](approval-inbox.md#codex-requests-experimental). They come to you, not to the model Codex can have answer them, unless you choose that in Codex's terminal; the row then [shows a warning](approval-inbox.md#who-answers). In a session an agent started [a model answers](approval-inbox.md#when-a-model-answers-for-an-agents-session) until you open that session again, and its row says so without a warning. If you start it with a click, for example after it failed to start, or with a card's **Dispatch** button, you answer. A command you once answered with "don't ask again" in Codex's terminal is not asked about anymore, [in a read-only session either](approval-inbox.md#dont-ask-again-in-codexs-terminal).
+
+**When Codex quits**, its ended terminal stays on screen, and clicking the row only shows it again. To go on, right-click the row and choose **Restart session**: the conversation opens with its history, and your first prompt is not sent a second time. If you had typed `/new` and quit before you said anything, the row opens the conversation you came from. After you restart Harnu, a click on the row is enough. The footer shows how full the context is and, next to a coins icon, the tokens of the latest turn.
+
+**If Harnu crashes or you force it to quit**, the server Codex ran in the background can stay behind and even finish its turn. Harnu stops it, with the commands it runs, the next time it starts with Codex on. It writes down each server it starts and stops only those, never a Codex of your own or any other program. A server it cannot be sure about goes on, and so does a command that detached itself from the server.
+
+**Startup options.** The New session dialog, a folder's **Startup options…** and Settings → Startup offer four for Codex. What you leave empty is what your own Codex settings say, except [who answers its requests](approval-inbox.md#who-answers).
+
+- **Model** and **Effort**: any that your Codex offers.
+- **Posture**: **Ask** works in the folder and asks before it leaves the sandbox. **Read only** changes no file unless you allow it; a command you once answered with "don't ask again" [still runs outside that limit](approval-inbox.md#dont-ask-again-in-codexs-terminal), and the form says so. **Bypass** runs everything without a sandbox and without a question. A posture saved on a repository does not reach its worktrees: an agent's session there [runs in auto mode](approval-inbox.md#when-a-model-answers-for-an-agents-session) even if the repository has **Read only** saved. Save **Read only** for all folders, in Settings → Startup, to hold those too. Claude Code's saved options work the same way.
+- **Normal screen**: Codex writes into the terminal's normal screen, so you can scroll back. If the installed Codex no longer has this option, Harnu leaves it out.
+
+Model, effort and posture are for new sessions. A conversation you open again keeps the ones it had. A copy keeps the posture; its model and effort are the ones in your Codex settings. That holds before its first message and after a restart of Harnu, too, and what you change in the terminal with `/permissions` counts from then on. If a conversation has no message yet and Harnu does not know what it was started with, for example because you started it in your own terminal, Harnu opens it **Read only** and says so once in Activity; change that with `/permissions`. Harnu does the same with every Codex conversation while it cannot read its own notes of what they may do; it leaves that file as it is.
+
+**An Ask session is not always the same when you open it again.** Codex forgets the sandbox of a session started with **Ask** and uses the one in your Codex settings. Where that would be full access, Harnu gives the session its sandbox back; if Codex does not take it, Harnu does not open the session and says why. If Harnu could not write down what a session may do, for example on a full disk, Activity says so at once. Should such a session come back with full access while it still asks you, Harnu lets it work in its folder only, without the network, and Activity says that too. That also holds for a session an agent started and for a conversation from outside Harnu. In two other cases it stays as Codex opens it. If your settings name a permission profile of your own that hides no file, the session has what that profile allows, which can be more folders or the network; one that [hides files](#files-your-codex-permission-profile-hides) keeps its limits, except in [one rare case](#when-harnu-could-not-write-its-note). If they say read-only, it is Read only. Choose **Ask** in the terminal with `/permissions` and Codex remembers it.
+
+A choice you saved counts from the moment Harnu opens. A session you start in the first seconds waits until Harnu has checked Codex. If Codex is not installed, or Harnu cannot check it at all, the session does not start and says why. If Codex only gives no usable answer to the check, the session starts all the same, with the posture you chose and without **Normal screen**. While a session would start with **Bypass**, the New session dialog says so in yellow, also with **Advanced** closed. The posture is for sessions you start yourself. A session an agent starts works in its folder, and [a model answers its requests](approval-inbox.md#when-a-model-answers-for-an-agents-session); only a saved **Read only** holds there too, and then you answer. There is no field for other arguments: in a session Harnu started, Codex's terminal ignores the rest or quits.
+
+What does not work yet:
+
+- A session an agent or an automation started, and a conversation you open with `/new`, `/clear`, `/fork` or `/resume` in Codex's terminal, has no [Harnu verbs](agent-control.md#harnus-verbs-in-a-codex-session-experimental); one an agent or an automation started can only read the [messages other sessions send it](agent-control.md#sessions-talking-to-each-other). One started for a mission step can also use the verbs of that step.
+- An automation cannot run on Codex. A roadmap card can, when an agent names Codex as [its client](roadmap-board.md#a-cards-client), also one that is a mission step.
+- Harnu never parks a Codex session to save memory, and the System Monitor offers no **Park now** for one. Only **Close session and remove…** in [Cleanup](cleanup.md) parks it, to remove its folder. Closing its tab leaves it running, too: it ends when you quit Codex in its terminal, close the session in the System Monitor, or quit Harnu. A session closed in the System Monitor leaves the sidebar until you rescan.
+- The rows show no cost, no subagents and no transcript copy.
+
+#### Files your Codex permission profile hides
+
+If your Codex settings name a permission profile (`default_permissions`) that keeps files from Codex, every session Harnu opens keeps them from it too: with **Ask**, **Read only**, when an agent or an automation starts it, in a copy, and when you open it again. It works for both kinds of profile, one that lists what may be read and one that reads everything and hides some files with `deny`, in your own settings or in those of a project you trust. Your profile takes nothing from the session's own limits, and it gets nothing beyond them, except in [one rare case](#when-harnu-could-not-write-its-note). With **Bypass** the profile does not count, though beside a `deny` Codex itself puts such a session in your profile when it is opened again; with no posture, Codex uses your profile as it is.
+
+- **With a list, `/new` and `/clear` run nothing** in a **Read only** session and in one an agent or an automation started. Codex cannot keep a list in a conversation its terminal opens there. You can type, but Codex runs no command and reads no file in it, and Activity says so once. Use **New session** in Harnu instead. The same goes for a `/resume` in a **Read only** session, and for a `/resume` of a **Read only** conversation in any other session. In one an agent or an automation started, a `/resume` of any other conversation runs as that conversation does elsewhere. Opened again from its row, such a conversation works, with its limits if Harnu [could write them down](#when-harnu-could-not-write-its-note). With a `deny`, none of this happens.
+- **`/fork` in the terminal can be refused.** Codex then says "Failed to fork current session", and the conversation goes on. **Fork session** in the row's menu makes the copy.
+- **A command that is allowed runs outside the sandbox.** With a list, it can then read a hidden file. In a session an agent or an automation started, [a model allows it](approval-inbox.md#when-a-model-answers-for-an-agents-session), not you. The same goes for a command that one of your Codex rules allows, with nobody asked. A file hidden with `deny` stays hidden even then.
+- **A `deny` on a folder can be lifted for one file in it** when you turned on Codex's `features.exec_permission_approvals` or `features.request_permissions_tool`. Both are off by default. Codex can then ask to read such a file, and reads it once that is allowed. Put the `deny` on the file itself to keep it hidden.
+- **Outside Harnu your own settings count.** If you open a **Read only** conversation with `codex resume` in a terminal of your own, it has your profile as it is, and can write what that allows.
+- **Another profile picked with `/permissions` is your choice** and replaces this one in that conversation.
+- **When Harnu cannot tell, it does not start the session** and says why: the profile does not exist or builds on itself, Codex does not say what its settings are, Codex would give the session more than it may have, or Harnu cannot write down what it may do. That last one does not stop a conversation you open in the terminal, [see below](#when-harnu-could-not-write-its-note). With no posture a session you start yourself is left to Codex.
+
+A **Read only** conversation from before you had such a list opens **Read only**, also if you had allowed it more in its terminal.
+
+##### When Harnu could not write its note
+
+A conversation you open with `/new` or `/clear` in the terminal of a session with limits can lose those limits. So can a copy you made with `/fork` in an **Ask** session, or in one an agent started, before your settings named the profile. Harnu keeps them in a note of its own. If it cannot write that note, for example on a full disk, and you quit Harnu before it can write any, the conversation has everything your profile allows when you open it again. That is so for a `/new` or `/clear` in a **Read only** session with a list, too: it can then write files and use the network where your profile allows that. Files your profile hides stay hidden.
+
+Activity says when Harnu could not write a note. Free some disk space, then start a new Codex session before you quit Harnu: that writes the missing notes too. Or leave that conversation and use **New session** with the same limits, which does not start without its note.
+
+#### A Codex session as orchestrator
+
+Harnu holds a Codex session to the [Orchestrator](agent-control.md#promoting-a-session-to-orchestrator) role through a hook that Codex runs only after you trusted it, once:
+
+1. In a Codex session you started in Harnu, type `/hooks` and open **PreToolUse**.
+2. Select the hook whose command has `harnu-hook.sh`. Codex shows its whole command.
+3. Press `t`. Then right-click the session's row: **Promote to orchestrator** is there, once the session has had its first turn.
+
+The hook runs only when Codex is about to patch files, and it only ever denies; what Codex asks you about, it still asks you. In a session that is not an orchestrator it does nothing. Your trust stays when Harnu or Codex restarts and when Harnu updates. It does not reach a Codex session that was already open: press `t` there too, or restart that session. Harnu never gives it for you and does not write to Codex's settings. To take it back, switch the hook off in the same screen with Space. The crown can stay on the row until the session's next turn.
+
+A promoted Codex session has the access a promoted Claude Code session has. A patch to a file outside `.harnu/` is denied before it runs, and Codex is told to delegate the work; Claude's own memory folders and `/tmp/claude-…` are open too. Its subagents are not held back. If Harnu does not answer, the patch is denied after at most 5 seconds; nothing else waits for Harnu. If Harnu could not write its hook to disk, every patch of a promoted session you open again can be denied: free some disk space or check the permissions of Harnu's data folder, then restart the session.
+
+**What the guard does not cover.** It keeps the session to its role; it is not a security boundary:
+
+- **Shell commands.** A command that writes a file runs, as in a promoted Claude Code session. So do the tools of your MCP servers. A patch that Codex runs from a shell is denied when Codex itself recognizes it as one; written another way it is a shell command like any other.
+- **Text typed into a command that is already running.** Codex asks nobody about it.
+
+Codex's own sandbox and questions still apply to all of these.
+
+Good to know:
+
+- Promoting restarts the session, as for Claude Code: the conversation goes on, and commands it left running end. When an agent arms the guard on a session it started, nothing restarts.
+- A conversation opened with `/new` in the terminal does not have the hook. Its row shows no crown and no **Promote to orchestrator** until you quit Codex and open the row again.
+- The guard works at once. The orchestrator instructions reach an existing conversation when Codex next compacts it.
+- A promoted Codex session stays promoted, also after it ends. To turn that off, open the session again and use the same menu.
+- With two copies of Harnu that keep separate data folders, Codex keeps the trust of only one of them.
 
 ## The terminal pane
 
@@ -287,7 +378,7 @@ From the keyboard, `Shift+F10` opens the same menu for the row under the sidebar
 
 ### Promoting a session to Orchestrator
 
-Any session can be promoted to **Orchestrator** from this menu. Promoting arms a guard that blocks the session from editing files directly outside its own memory/scratch area, and gives it a coordinator-focused system prompt — the idea being it plans and delegates work to other sessions or subagents instead of touching your code itself. A promoted session is marked with a badge on its row and a badge in the footer. You always have to promote it manually from this menu to get the coordinator system prompt — but the guard half can also be armed live, mid-conversation, by a session Harnu spawned for agent work (on itself or on another such session); a session you opened by hand can't arm it on itself.
+Any Claude Code session can be promoted to **Orchestrator** from this menu, and a [Codex session once you trust Harnu's hook](#a-codex-session-as-orchestrator). Promoting arms a guard that blocks the session from editing files directly outside its own memory/scratch area, and gives it a coordinator-focused system prompt — the idea being it plans and delegates work to other sessions or subagents instead of touching your code itself. A promoted session is marked with a badge on its row and a badge in the footer. You always have to promote it manually from this menu to get the coordinator system prompt — but the guard half can also be armed live, mid-conversation, by a session Harnu spawned for agent work (on itself or on another such session); a session you opened by hand can't arm it on itself.
 
 ## Side panes as tabs
 

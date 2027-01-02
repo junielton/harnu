@@ -31,6 +31,8 @@ export interface AuditRecord {
    * (reads, denials, non-timed-out mutations) — not every call derives one.
    */
   callId?: string
+  /** T545 F5: the session that made the call, when its credential proves it. Never taken from an argument. */
+  session?: string
 }
 
 /** Maximum records retained in the ring; older entries are evicted on append. */
@@ -40,10 +42,17 @@ export const AUDIT_MAX = 200
 const PERSIST_VERSION = 1
 
 let ring: AuditRecord[] = []
+let sessionOfCall: () => string | undefined = () => undefined
+
+/** Who names the session of the call that is being recorded (the server, from its credential). */
+export function setAuditSession(fn: () => string | undefined): void {
+  sessionOfCall = fn
+}
 
 /** Append a record; drops the oldest once over {@link AUDIT_MAX}. */
 export function appendAudit(record: AuditRecord): void {
-  ring.push(record)
+  const session = sessionOfCall()
+  ring.push(session === undefined ? record : { ...record, session })
   if (ring.length > AUDIT_MAX) ring.shift()
 }
 
@@ -82,7 +91,8 @@ function pick(r: AuditRecord): AuditRecord {
     verdict: r.verdict,
     disclosedPayloadSummary: r.disclosedPayloadSummary,
     result: r.result,
-    ...(typeof r.callId === 'string' ? { callId: r.callId } : {})
+    ...(typeof r.callId === 'string' ? { callId: r.callId } : {}),
+    ...(typeof r.session === 'string' ? { session: r.session } : {})
   }
 }
 

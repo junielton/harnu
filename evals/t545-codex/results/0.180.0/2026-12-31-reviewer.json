@@ -1,0 +1,357 @@
+{
+  "date": "2026-12-31T20:40:30.004Z",
+  "codex": "codex-cli 0.180.0",
+  "checks": {
+    "without the field, the operator’s config has the model answer, and the command runs": {
+      "pass": true,
+      "detail": {
+        "reviewer": "auto_review",
+        "requests": 0,
+        "ran": true
+      }
+    },
+    "operator config, read-only: a new session asks the operator": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "operator config, no posture: a new session asks the operator": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "operator config, ask: a new session asks the operator": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "operator config, read-only: so does a copy": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "operator config, no posture: so does a copy": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "operator config, ask: so does a copy": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "operator config, read-only: and the session opened again": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "operator config, no posture: and the session opened again": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "operator config, ask: and the session opened again": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "operator config: the model was asked nothing": {
+      "pass": true
+    },
+    "a subagent’s request comes to the operator too": {
+      "pass": true
+    },
+    "after /fork the operator is still asked": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "“Approve for me” in the terminal has the model answer": {
+      "pass": true,
+      "detail": {
+        "row": false,
+        "ran": true
+      }
+    },
+    "and the row says so": {
+      "pass": true,
+      "detail": ["model"]
+    },
+    "“Ask for approval” there gives it back": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "and the row stops saying it": {
+      "pass": true,
+      "detail": ["model", "operator"]
+    },
+    "one request is one row": {
+      "pass": true,
+      "detail": 2
+    },
+    "opened again in Harnu, the operator is asked": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "before /new the operator is asked": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "and in a conversation of /new, whatever the operator’s config says": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "and in one of /clear": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "without the field, a trusted project’s config has the model answer, and the command runs": {
+      "pass": true,
+      "detail": {
+        "reviewer": "auto_review",
+        "requests": 0,
+        "ran": true
+      }
+    },
+    "project config, read-only: a new session asks the operator": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "project config, no posture: a new session asks the operator": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "project config, ask: a new session asks the operator": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "project config, read-only: so does a copy": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "project config, no posture: so does a copy": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "project config, ask: so does a copy": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "project config, read-only: and the session opened again": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "project config, no posture: and the session opened again": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "project config, ask: and the session opened again": {
+      "pass": true,
+      "detail": {
+        "row": true,
+        "ran": false
+      }
+    },
+    "project config: the model was asked nothing": {
+      "pass": true
+    },
+    "“don’t ask again” in the terminal saves an allow rule": {
+      "pass": true,
+      "detail": {
+        "controlOperator": {
+          "reviewer": "auto_review",
+          "requests": 0,
+          "ran": true
+        },
+        "/fork": {
+          "row": true,
+          "ran": false
+        },
+        "Approve for me": {
+          "row": false,
+          "ran": true
+        },
+        "Ask for approval": {
+          "row": true,
+          "ran": false
+        },
+        "Approve for me again": {
+          "row": false,
+          "ran": true
+        },
+        "opened again": {
+          "row": true,
+          "ran": false
+        },
+        "/new": {
+          "row": true,
+          "ran": false
+        },
+        "/clear": {
+          "row": true,
+          "ran": false
+        },
+        "controlProject": {
+          "reviewer": "auto_review",
+          "requests": 0,
+          "ran": true
+        },
+        "rules": "prefix_rule(pattern=[\"touch\", \"saved.txt\"], decision=\"allow\")\n",
+        "ruled-ask": {
+          "row": false,
+          "ran": true
+        },
+        "ruled-read-only": {
+          "row": false,
+          "ran": true
+        },
+        "openaiDefault": {
+          "ask": "auto_review",
+          "readOnly": "user",
+          "withTheField": "user"
+        }
+      }
+    },
+    "a later ask session runs that command with no row": {
+      "pass": true,
+      "detail": {
+        "row": false,
+        "ran": true
+      }
+    },
+    "a later read-only session runs that command with no row": {
+      "pass": true,
+      "detail": {
+        "row": false,
+        "ran": true
+      }
+    },
+    "Codex itself picks the model for an Ask session of its OpenAI provider": {
+      "pass": true
+    },
+    "the field sends that to the operator too": {
+      "pass": true,
+      "detail": {
+        "ask": "auto_review",
+        "readOnly": "user",
+        "withTheField": "user"
+      }
+    },
+    "no process is left": {
+      "pass": true
+    }
+  },
+  "facts": {
+    "controlOperator": {
+      "reviewer": "auto_review",
+      "requests": 0,
+      "ran": true
+    },
+    "/fork": {
+      "row": true,
+      "ran": false
+    },
+    "Approve for me": {
+      "row": false,
+      "ran": true
+    },
+    "Ask for approval": {
+      "row": true,
+      "ran": false
+    },
+    "Approve for me again": {
+      "row": false,
+      "ran": true
+    },
+    "opened again": {
+      "row": true,
+      "ran": false
+    },
+    "/new": {
+      "row": true,
+      "ran": false
+    },
+    "/clear": {
+      "row": true,
+      "ran": false
+    },
+    "controlProject": {
+      "reviewer": "auto_review",
+      "requests": 0,
+      "ran": true
+    },
+    "rules": "prefix_rule(pattern=[\"touch\", \"saved.txt\"], decision=\"allow\")\n",
+    "ruled-ask": {
+      "row": false,
+      "ran": true
+    },
+    "ruled-read-only": {
+      "row": false,
+      "ran": true
+    },
+    "openaiDefault": {
+      "ask": "auto_review",
+      "readOnly": "user",
+      "withTheField": "user"
+    }
+  }
+}

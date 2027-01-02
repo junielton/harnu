@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { footerSessionChips } from '../src/renderer/src/components/footer-format'
+import { FOOTER_DROP_ORDER, footerSessionChips } from '../src/renderer/src/components/footer-format'
 
 /**
  * The footer's left cluster is additive: each chip renders only when its datum
@@ -41,5 +41,37 @@ describe('footerSessionChips', () => {
 
   it('returns no chips when telemetry is null', () => {
     expect(footerSessionChips(null, { gitBranch: 'main' } as never)).toEqual([])
+  })
+
+  describe('the tokens of the turn (T545 F5)', () => {
+    const tele = (turnTokens?: number | null): never =>
+      ({ modelName: '', contextPercent: 25, costUsd: null, turnTokens }) as never
+    const values = (t: never): Record<string, string> =>
+      Object.fromEntries(footerSessionChips(t, null).map((c) => [c.key, c.value]))
+
+    it('follow the context, short', () => {
+      expect(footerSessionChips(tele(12_345), null).map((c) => c.key)).toEqual([
+        'context',
+        'tokens'
+      ])
+      expect(values(tele(940)).tokens).toBe('940')
+      expect(values(tele(12_345)).tokens).toBe('12K')
+      expect(values(tele(1_250_000)).tokens).toBe('1.3M')
+    })
+
+    it.each([[undefined], [null], [0]])('%s shows no chip', (n) => {
+      expect(values(tele(n)).tokens).toBeUndefined()
+    })
+
+    it('need a client that reports usage', () => {
+      const gates = { usagePanels: { on: false, whenOff: 'hidden' } } as never
+      expect(footerSessionChips(tele(10), null, gates)).toEqual([])
+    })
+
+    it('give way after the cost and before the context', () => {
+      const order = [...FOOTER_DROP_ORDER]
+      expect(order.indexOf('tokens')).toBeGreaterThan(order.indexOf('cost'))
+      expect(order.indexOf('tokens')).toBeLessThan(order.indexOf('context'))
+    })
   })
 })

@@ -50,6 +50,8 @@ export interface SpawnSpec {
   agent?: {
     provider: ProviderId
     resumeNativeId?: string
+    /** T545 F5: the source of a fork that is not made yet. */
+    forkFromNativeId?: string
     model?: string
     effort?: string
     /** T545 D4: the posture the New session dialog chose, one of the client's own. */
@@ -126,7 +128,7 @@ function resumeBootOverride(o: ClaudeBootConfig | undefined): ClaudeBootConfig |
  * Resolve the spawn spec for a selected session (U-1.4 / U-1.5 / fork-session),
  * narrowest predicate first:
  *  - folder terminal → a plain shell in the folder cwd (no Claude)
- *  - fork synthetic → resume the source + `--fork-session`
+ *  - fork synthetic → resume the source + `--fork-session` (another client's: through its adapter)
  *  - plain synthetic → fresh `claude`, carrying its one-shot `bootOverride`
  *  - real entry → `claude --resume <uuid>`
  *  - unknown id → a bare shell (defensive; mostly dead today)
@@ -140,7 +142,9 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
       ? { kind: 'shell', cmd: command.cmd, args: [...command.args] }
       : { kind: 'shell' }
   }
-  if (sessionEntry && isForkSynthetic(sessionEntry)) {
+  const ofAnotherClient =
+    sessionEntry?.provider !== undefined && sessionEntry.provider !== DEFAULT_SESSION_PROVIDER
+  if (sessionEntry && isForkSynthetic(sessionEntry) && !ofAnotherClient) {
     return {
       kind: 'claude-fork',
       claudeSessionId: sessionEntry.forkSourceId,
@@ -159,6 +163,15 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
     // `permissionMode`, as a generic posture) and the first prompt.
     const o = sessionEntry.bootOverride
     const posture = POSTURES.find((p) => p === o?.permissionMode)
+    // T545 F5: its process ended and the row is opened again. A new launch would lose the
+    // conversation and run the first prompt a second time. Only the row is asked: what its client can
+    // do may not be known yet. The prompt goes along only when no terminal of the row ever opened: a
+    // client can name its session before that. An id Harnu chose may name no session, so that row
+    // starts as before.
+    const { boundNativeId, idFromClient, launched } = sessionEntry
+    const resumeNativeId = idFromClient === true ? boundNativeId : undefined
+    const idIsHarnus = boundNativeId !== undefined && idFromClient !== true
+    const promptMayHaveRun = launched === true && !idIsHarnus
     return {
       kind: 'shell',
       agent: {
@@ -166,12 +179,18 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
         ...(o?.model ? { model: o.model } : {}),
         ...(o?.effort ? { effort: o.effort } : {}),
         ...(posture ? { posture } : {}),
-        ...(o?.prePrompt ? { prompt: o.prePrompt } : {}),
+        ...(resumeNativeId !== undefined ? { resumeNativeId } : {}),
+        // Once it has an id of its own it is opened, not made again.
+        ...(isForkSynthetic(sessionEntry) && resumeNativeId === undefined
+          ? { forkFromNativeId: sessionEntry.forkSourceId }
+          : {}),
+        ...(o?.prePrompt && !promptMayHaveRun ? { prompt: o.prePrompt } : {}),
         // T545 D5: the dialog's one-shot options for this client, as a plain object for IPC.
         ...(sessionEntry.clientOptions
           ? { options: JSON.parse(JSON.stringify(sessionEntry.clientOptions)) }
           : {})
       },
+      ...(sessionEntry.agentControlled === true ? { agentControlled: true } : {}),
       ...spawnedByField(sessionEntry)
     }
   }
@@ -186,10 +205,13 @@ export function resolveSpawnSpec(sessionEntry: Session | undefined, sessionId: s
   }
   if (sessionEntry?.provider !== undefined && sessionEntry.provider !== DEFAULT_SESSION_PROVIDER) {
     // T545 D2: another client's real row. Its id is that client's native id; `claude --resume` on it
-    // would start a Claude session on a foreign id.
+    // would start a Claude session on a foreign id. T545 F5: a terminal of this row went on with a
+    // conversation that has no row yet, so that is the one to open.
+    const { idFromClient, boundNativeId } = sessionEntry
+    const resumeNativeId = (idFromClient === true ? boundNativeId : undefined) ?? sessionId
     return {
       kind: 'shell',
-      agent: { provider: sessionEntry.provider, resumeNativeId: sessionId },
+      agent: { provider: sessionEntry.provider, resumeNativeId },
       ...spawnedByField(sessionEntry)
     }
   }

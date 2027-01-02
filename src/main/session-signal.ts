@@ -13,13 +13,22 @@
  * - **No environment doc** (T545 E8) is an adapter saying a session started without Harnu's
  *   environment doc (`session.metadata.updated`). It is not a signal and never counts as heard; it
  *   holds until the session ends or its row is launched again.
+ * - **The tool-call gate** (T545 F6) is an adapter saying Harnu is asked before each tool call of a
+ *   session, or no longer. Like the one above it is no signal, but it can come and go.
+ *
+ * - **A model answers** (T545 stp-10) is the client saying who answers the session's requests. Unlike
+ *   the environment doc it can change back while the session runs. So can what Harnu saw of them, and
+ *   whether a session started read-only can write.
+ *
+ * A row's terminal can go on with another conversation. What was shown goes with it: the ids it left are
+ * cleared, unless another session runs one of them again.
  *
  * The monitor is fed every routed event (a router sink) plus a bare sign of life for an event the
  * hub saw but did not route (a hook the arbiter recorded only). It keeps the router itself free of
  * timers (performance contract P1): one timer per launch in flight, cleared on the first event, the
  * session's end, or the cap.
  */
-import type { HarnuSessionId, ProviderId } from '../shared/agent-adapter'
+import type { HarnuSessionId, ProviderId, SessionMetadata } from '../shared/agent-adapter'
 import type { RoutedEvent } from './adapter-router'
 import { adapterOwner, withOwner } from './monitor/stall-owner'
 
@@ -50,6 +59,26 @@ export interface SessionSignalWire {
   noDoc?: true
   /** T545 E10: the session's approvals are answered in the client for as long as it lives. */
   approvalsInClient?: true
+  /** T545 F6: Harnu is asked before each tool call of this session, so the guard can hold it. */
+  toolGate?: true
+  /** T545 stp-10: a model answers the session's requests, not the operator. */
+  modelAnswers?: true
+  /** T545 stp-11: a model answers, as a session an agent started is meant to. A fact, not a warning. */
+  autoMode?: true
+  /** T545 stp-11: no model could, so the operator answers from the next turn on. */
+  autoModeFailed?: true
+  /** T545 stp-15: there was no model from the start, so the operator answers every request. */
+  noReviewer?: true
+  /** T545 stp-10: started read-only. A fact, not a warning. */
+  readOnly?: true
+  /** T545 stp-10: started read-only, in a conversation that can write. */
+  canWrite?: true
+  /** T545 stp-10: started read-only, and something may have run before Harnu could set that. */
+  mayHaveWritten?: true
+  /** T545 stp-10: a model may have answered, or answers yet, and nobody can say. */
+  modelMayHaveAnswered?: true
+  /** T545 stp-10: Harnu no longer sees what the session asks. */
+  requestsUnseen?: true
 }
 
 export interface SignalMonitorDeps {
@@ -75,6 +104,10 @@ export interface SignalMonitor {
    * the first prompt and is not armed or heard yet, M starts now. Anything else: nothing.
    */
   noteSubmit(harnuSessionId: string): void
+  /** BUG-24: the row's process ended and no `session.ended` says so: drop its own entry. */
+  forget(harnuSessionId: string): void
+  /** T545 stp-10: the row `from` is `to` now (`pty:rekey`): what it showed goes with it. */
+  noteRowMoved(from: string, to: string): void
   /**
    * T545 E1: the router dropped an early event while these rows awaited their identity (ADR-0028
    * §2): it may have been theirs, so each shows "no signal" now. Their next event clears it.
@@ -98,31 +131,71 @@ interface Entry {
   unknown: boolean
   noDoc?: boolean
   approvalsInClient?: boolean
+  toolGate?: boolean
+  requestsAnsweredBy?: SessionMetadata['requestsAnsweredBy']
+  readOnly?: boolean
+  canWrite?: boolean
+  mayHaveWritten?: boolean
+  requestsSeen?: 'all' | 'not-all' | 'none'
+  /** Native ids its terminal had before. A row can still show one of them. */
+  left: Set<string>
+  /** The id its row has now, once the row left the one it was launched under (a conversation it opened). */
+  row?: string
 }
 
 const wireOf = (e: Entry): SessionSignalWire => ({
-  harnuSessionId: e.harnuSessionId,
+  harnuSessionId: e.row ?? e.harnuSessionId,
   ...(e.nativeId !== undefined ? { nativeId: e.nativeId } : {}),
   noSignal: e.noSignal,
   unknown: e.unknown,
   ...(e.noDoc ? { noDoc: true as const } : {}),
-  ...(e.approvalsInClient ? { approvalsInClient: true as const } : {})
+  ...(e.approvalsInClient ? { approvalsInClient: true as const } : {}),
+  ...(e.toolGate ? { toolGate: true as const } : {}),
+  ...(e.requestsAnsweredBy === 'model' ? { modelAnswers: true as const } : {}),
+  ...(e.requestsAnsweredBy === 'auto' ? { autoMode: true as const } : {}),
+  ...(e.requestsAnsweredBy === 'auto-failed' ? { autoModeFailed: true as const } : {}),
+  ...(e.requestsAnsweredBy === 'no-reviewer' ? { noReviewer: true as const } : {}),
+  ...(e.readOnly ? { readOnly: true as const } : {}),
+  ...(e.canWrite ? { canWrite: true as const } : {}),
+  ...(e.mayHaveWritten ? { mayHaveWritten: true as const } : {}),
+  ...(e.requestsSeen === 'not-all' ? { modelMayHaveAnswered: true as const } : {}),
+  ...(e.requestsSeen === 'none' ? { requestsUnseen: true as const } : {})
 })
 
 const flagged = (e: Entry): boolean =>
-  e.noSignal || e.unknown || e.noDoc === true || e.approvalsInClient === true
+  e.noSignal ||
+  e.unknown ||
+  e.noDoc === true ||
+  e.approvalsInClient === true ||
+  e.toolGate === true ||
+  (e.requestsAnsweredBy ?? 'operator') !== 'operator' ||
+  e.readOnly === true ||
+  e.canWrite === true ||
+  e.mayHaveWritten === true ||
+  (e.requestsSeen ?? 'all') !== 'all'
 
 export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
   /** Row id → entry. Insertion-ordered for the cap. */
   const byRow = new Map<string, Entry>()
   const byNative = new Map<string, Entry>()
 
-  const emit = (e: Entry): void => {
+  const send = (wire: SessionSignalWire): void => {
     try {
-      deps.onChange(wireOf(e))
+      deps.onChange(wire)
     } catch (err) {
       console.error('[session-signal] a change sink threw', err)
     }
+  }
+
+  const emit = (e: Entry): void => {
+    // First the ids it left: the row may still be one of them, and what follows marks it again.
+    for (const id of e.left) {
+      const launched = byRow.get(id)
+      if (launched && launched !== e) continue
+      if ((byNative.get(id) ?? e) !== e) continue
+      send({ harnuSessionId: id, nativeId: id, noSignal: false, unknown: false })
+    }
+    send(wireOf(e))
   }
 
   function stopClock(e: Entry): void {
@@ -139,6 +212,12 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
       e.unknown = false
       e.noDoc = false
       e.approvalsInClient = false
+      e.toolGate = false
+      e.requestsAnsweredBy = 'operator'
+      e.readOnly = false
+      e.canWrite = false
+      e.mayHaveWritten = false
+      e.requestsSeen = 'all'
       emit(e)
     }
   }
@@ -211,7 +290,8 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
             ...(ref.nativeId !== undefined ? { nativeId: ref.nativeId } : {}),
             heard: false,
             noSignal: false,
-            unknown: false
+            unknown: false,
+            left: new Set()
           }
           const fromPrompt = deps.countsFrom?.(provider) === 'first-prompt'
           if (!fromPrompt) arm(e, provider, null)
@@ -225,8 +305,11 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
           // Harnu's launch path, not the event channel: it binds, it does not count as heard.
           const e = byRow.get(event.harnuSessionId as HarnuSessionId)
           if (!e) return
-          if (e.nativeId !== undefined && byNative.get(e.nativeId) === e)
-            byNative.delete(e.nativeId)
+          if (e.nativeId !== undefined && e.nativeId !== event.nativeId) {
+            if (byNative.get(e.nativeId) === e) byNative.delete(e.nativeId)
+            e.left.add(e.nativeId)
+          }
+          e.left.delete(event.nativeId)
           const leftFlags = own(e, event.nativeId)
           if (leftFlags || flagged(e)) emit(e)
           return
@@ -239,6 +322,15 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
         default: {
           // T545 E8, E10: Harnu's own facts about the launch, not a word from the client.
           if (event.type === 'session.metadata.updated') {
+            const gate = event.metadata.toolCallGate
+            if (gate !== undefined) {
+              const row = find(ref)
+              if (row && (row.toolGate === true) !== (gate === 'per-call')) {
+                row.toolGate = gate === 'per-call'
+                emit(row)
+              }
+              return
+            }
             const noDoc = event.metadata.environmentDoc === 'missed'
             const inClient = event.metadata.approvals === 'client'
             if (noDoc || inClient) {
@@ -248,6 +340,21 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
                 if (inClient) row.approvalsInClient = true
                 emit(row)
               }
+              return
+            }
+            const { requestsAnsweredBy, readOnly, requestsSeen, readOnlySoFar } = event.metadata
+            if (requestsAnsweredBy ?? readOnly ?? requestsSeen ?? readOnlySoFar) {
+              const row = find(ref)
+              if (!row) return
+              const before = JSON.stringify(wireOf(row))
+              if (requestsAnsweredBy) row.requestsAnsweredBy = requestsAnsweredBy
+              if (readOnly) {
+                row.readOnly = true
+                row.canWrite = readOnly === 'can-write'
+              }
+              if (requestsSeen) row.requestsSeen = requestsSeen
+              if (readOnlySoFar) row.mayHaveWritten = readOnlySoFar === 'maybe-not'
+              if (JSON.stringify(wireOf(row)) !== before) emit(row)
               return
             }
           }
@@ -262,7 +369,8 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
               ...(ref.nativeId !== undefined ? { nativeId: ref.nativeId } : {}),
               heard: true,
               noSignal: false,
-              unknown: false
+              unknown: false,
+              left: new Set()
             }
             track(e)
           }
@@ -287,6 +395,16 @@ export function createSignalMonitor(deps: SignalMonitorDeps): SignalMonitor {
       if (!e || !waiting || e.heard || e.timer !== undefined) return
       e.awaitingPrompt = undefined
       arm(e, waiting.provider, adapterOwner(waiting.provider, 'boot-watch'))
+    },
+    forget(harnuSessionId) {
+      const e = byRow.get(harnuSessionId)
+      if (e) drop(e)
+    },
+    noteRowMoved(from, to) {
+      const e = byNative.get(to)
+      if (!e?.left.has(from)) return
+      e.row = to
+      if (flagged(e)) emit(e)
     },
     noteDropped(rows) {
       for (const row of rows) {
@@ -355,6 +473,16 @@ export function noteAgentInput(
       else plainLines.add(row)
     }
   }
+}
+
+/** BUG-24: a row's process ended without a `session.ended`: stop watching that row alone. */
+export function forgetSessionSignal(harnuSessionId: string): void {
+  monitor?.forget(harnuSessionId)
+}
+
+/** T545 stp-10: a row was re-keyed (`pty:rekey`): what it showed goes with it. */
+export function moveSessionSignal(from: string, to: string): void {
+  monitor?.noteRowMoved(from, to)
 }
 
 export function signalSnapshot(): SessionSignalWire[] {

@@ -22,7 +22,7 @@ import {
 import { adapterExists, adapterFor, knownProviders } from '../adapter-registry'
 import { canonicalIdOf, providerOf, qualifiedIdOf } from '../fleet-model-core'
 import { clientNameForSessionId, gatesForSessionId, LIVE_CLIENT_CHECK_DEPS } from '../session-gates'
-import { adapterBindings } from '../adapter-router'
+import { adapterBindings, rowKeyOf, sessionAddress } from '../adapter-router'
 import * as path from 'node:path'
 import * as os from 'node:os'
 import { promises as fs, constants as fsConstants } from 'node:fs'
@@ -83,7 +83,7 @@ import {
   discardTerminalPty,
   ensureTerminalScreenModel,
   flushTerminalPty,
-  launchedWithMessageTool,
+  messageToolGap,
   liveSessionKeys,
   sessionOwnedByHarnu,
   spawnOriginForSession,
@@ -93,6 +93,7 @@ import {
   PtyHostDownError
 } from '../pty'
 import { PTY_HOST_DOWN } from '../pty-host/protocol'
+import { openAgentStart } from '../agent-start'
 import { ensureShelvedRestored } from '../gc/shelve-restore-shell'
 import {
   AGENT_TERMINAL_SIZE,
@@ -167,8 +168,9 @@ import {
   MESSAGE_MAX_CHARS,
   messageAuditSummary
 } from '../messaging-socket'
-import { arm, disarm, listArmedSessionIds } from '../orchestrator-guard'
-import { resolveAgentTarget } from './target-scope'
+import { arm, disarm, isArmedListUnreadable } from '../orchestrator-guard'
+import { armRefusal, enforcedArmedIds } from '../orchestrator-role'
+import { addressOfTarget, resolveAgentTarget } from './target-scope'
 import { dataDirReady, mkdirDataDir, repoRoot } from '../data-dir'
 import { listMissionRecords, readMissionRecord } from '../missions/record-store'
 import { createWalkProbe } from '../walk/walk-links'
@@ -188,6 +190,7 @@ import {
   realBoardIo,
   asksForVerifier,
   reportBindFailure,
+  stepVerbsError,
   stampCardForStep,
   verifierRefusal
 } from '../missions/dispatch'
@@ -270,6 +273,7 @@ import {
   claimsOnly,
   dropPendingSpawn,
   registerPendingSpawn,
+  verbsOf,
   type PendingSpawn,
   type NarrowScope,
   type RunScope
@@ -518,8 +522,8 @@ function toFleetInputs(
         // T119: parked by Harnu to reclaim memory. Sourced from the hibernation registry,
         // NOT from PTY liveness — a parked session has no PTY, and `taskStateRecord()`
         // below filters by `liveSessionKeys()`, so liveness would erase it exactly where
-        // an agent needs to read "parked, not dead" (spec §5.1).
-        ...(parkedSessionIds.has(s.sessionId) ? { hibernated: true } : {}),
+        // an agent needs to read "parked, not dead" (spec §5.1). The registry goes by row.
+        ...(parkedSessionIds.has(rowKeyOf(s.sessionId)) ? { hibernated: true } : {}),
         // S-1: only the transcript's head was read — identity is complete, derived fields are no evidence.
         ...(s.derivation === 'head' ? { derivation: 'head' as const } : {}),
         // T215: the resolved cross-session address, only when a socket actually
@@ -718,7 +722,7 @@ const listWorktreesHandler: Handler = async (args, ctx) => {
 }
 
 const getSessionHandler: Handler = async (args, ctx) => {
-  const armedSessionIds = new Set(await listArmedSessionIds())
+  const armedSessionIds = await enforcedArmedIds()
   const parkedSessionIds = hibernatedKeys()
   const { folderInputs, sessionInputs } = toFleetInputs(
     ctx.folders,
@@ -792,7 +796,7 @@ function sessionTerminals(
 }
 
 const getFleetHandler: Handler = async (args, ctx) => {
-  const armedSessionIds = new Set(await listArmedSessionIds())
+  const armedSessionIds = await enforcedArmedIds()
   const parkedSessionIds = hibernatedKeys()
   const { folderInputs, sessionInputs } = toFleetInputs(
     ctx.folders,
@@ -1101,7 +1105,12 @@ async function bindCreatedStepSession(
       },
       await realBoardIo(folder)
     )
-    if (done.ok) return dispatchAck(done)
+    if (done.ok) {
+      const verbsError = stepVerbsError(booted.syntheticId)
+      if (verbsError === undefined) return dispatchAck(done)
+      await reportStepBindFailure(folder, spawn, verbsError, bridge, sessionId, true)
+      return { ...dispatchAck(done), verbsError }
+    }
     reason = done.error
   } catch (err) {
     reason = err instanceof Error ? err.message : String(err)
@@ -1110,16 +1119,17 @@ async function bindCreatedStepSession(
   return { bindError: reason }
 }
 
-/** The report of a step session that could not be attached. */
+/** The report of a step session that could not be attached, or that was and has no verbs (`attached`). */
 async function reportStepBindFailure(
   folder: string,
   spawn: PendingSpawn,
   reason: string,
   bridge: CommandBridge,
-  sessionId: string
+  sessionId: string,
+  attached = false
 ): Promise<void> {
   await reportBindFailure(
-    { folder, missionId: spawn.missionId, stepId: spawn.stepId, reason, sessionId },
+    { folder, missionId: spawn.missionId, stepId: spawn.stepId, reason, sessionId, attached },
     (notice) => bridge.dispatch('notify.push', notice)
   )
 }
@@ -1332,20 +1342,34 @@ const createSessionHandler: Handler = async (args, ctx) => {
         }
       : {})
   }
+  // T545 stp-11: the session this call starts, and no other, may run with nobody there to answer it.
+  const start = client.provider
+    ? openAgentStart({
+        provider: client.provider,
+        folder,
+        ...(prePrompt ? { prompt: prePrompt } : {})
+      })
+    : undefined
   const res = await runCreateSession(
     folder,
-    payload,
+    start ? { ...payload, agentStart: start.ticket } : payload,
     {
       effectiveModel: resolvedBoot.effectiveModel,
       effectiveEffort: resolvedBoot.effectiveEffort,
       ...(client.provider ? { provider: client.provider } : {})
     },
     deps
-  )
+  ).finally(() => start?.end())
   // Campaign spec §3.2: the dispatch is a ledger event — written here, once, on success.
   const sessionId = createdSessionId(res)
   // S-12: the real id, once it materialized (`pty:create` noted it already; this is belt and braces).
-  if (run && sessionId) await noteRunSpawnedSession(sessionId)
+  // Another client's by its address: its events name it so, and the store's clean-up looks for a Claude
+  // transcript of a bare id.
+  if (run && sessionId) {
+    const { provider } = client
+    const native = provider !== undefined && !sessionId.startsWith('synthetic-')
+    await noteRunSpawnedSession(native ? sessionAddress(provider, sessionId) : sessionId)
+  }
   if (sessionId) {
     await recordLedgerEvent(folder, { folder }, { kind: 'dispatched', ref: sessionId, sessionId })
   }
@@ -3109,10 +3133,7 @@ const messageSessionHandler: Handler = async (args, ctx) => {
 
   // 2b. T545 D2: a client that cannot receive a message is refused before any ownership work or wake.
   //     D7 (D-5): the refusal says why, after the client's name.
-  //     A session still starting is named by its launch id, which says nothing about its client: the
-  //     in-flight entry does (review of #528).
-  const starting = listInflightSessions().find((e) => e.syntheticId === sessionId)?.provider
-  const clientId = starting ? `${starting}:${sessionId.replace(/^synthetic-/, '')}` : sessionId
+  const clientId = addressOfTarget(sessionId)
   const cannot = cannotReceiveWhy(clientId)
   if (cannot) {
     return steerError(
@@ -3148,9 +3169,10 @@ const messageSessionHandler: Handler = async (args, ctx) => {
 
   if (otherClient) {
     // 4b. D-4: a recipient that can read a body only through Harnu needs the tool it was launched with.
-    if (!launchedWithMessageTool(key)) {
+    const gap = messageToolGap(key)
+    if (gap) {
       return steerError(
-        `RECIPIENT_CANNOT_RECEIVE: ${clientNameForSessionId(sessionId)} | no-tool`,
+        `RECIPIENT_CANNOT_RECEIVE: ${clientNameForSessionId(sessionId)} | ${gap}`,
         ctx.folder
       )
     }
@@ -3428,18 +3450,18 @@ export const MESSAGE_BODY_NOTE =
 
 /**
  * T545 D7: serve a message body to its recipient, and only to it. The recipient is proven by its
- * scoped credential (role `recipient`); the main bearer has no per-session identity (ADR-0013), so it
+ * scoped credential (role `recipient`, or a mission step's that has the verb); the main bearer has no per-session identity (ADR-0013), so it
  * is refused like any other caller, and the refusal says nothing about the message.
  */
 const messageReadHandler: Handler = async (args, ctx) => {
   const messageId = strField(args, 'messageId') ?? ''
-  const caller = ctx.caller
-  if (caller?.kind !== 'scoped' || caller.scope.role !== 'recipient') {
+  const scope = ctx.caller?.kind === 'scoped' ? ctx.caller.scope : undefined
+  if (!scope || scope.role === 'observer' || !verbsOf(scope).includes('message_read')) {
     return errorResult(
       'NOT_THE_RECIPIENT: only the session a message was sent to can read it, through the Harnu tool it was started with. A session that is not that recipient cannot read it.'
     )
   }
-  const found = sharedMessageStore().read(messageId, caller.scope.sessionId)
+  const found = sharedMessageStore().read(messageId, scope.sessionId)
   if (found === 'not-recipient') {
     return errorResult(
       'NOT_THE_RECIPIENT: only the session a message was sent to can read it, through the Harnu tool it was started with. A session that is not that recipient cannot read it.'
@@ -4032,6 +4054,20 @@ const deleteAutomationHandler: Handler = async (args) => {
 
 // ---- T309 `orchestrator_arm` / `orchestrator_disarm` -----------------------
 
+/** T545 stp-13: the refusal of a change to the list of orchestrators that Harnu cannot read, else null. */
+async function armedListRefusal(
+  change: Promise<void>,
+  ctx: ToolHandlerCtx
+): Promise<CallToolResult | null> {
+  try {
+    await change
+    return null
+  } catch (err) {
+    if (isArmedListUnreadable(err)) return steerError(err.message, ctx.folder)
+    throw err
+  }
+}
+
 /**
  * T309: arm the orchestrator drift-brake guard for a session, live (ADR-0013).
  * Target scope is IDENTICAL to `message_session`'s recipient scope — see
@@ -4045,9 +4081,9 @@ const orchestratorArmHandler: Handler = async (args, ctx) => {
   const target = resolveAgentTarget(sessionId, ctx.folders)
   if (target === 'not_found') return steerError('SESSION_NOT_FOUND', ctx.folder)
   // T545 D2: the guard is offered only where Harnu enforces it (capability-gates.ts); nothing is armed otherwise.
-  if (!gatesForSessionId(sessionId).orchestratorGuard.on) {
-    return steerError(`CLIENT_LACKS_CAPABILITY: ${clientNameForSessionId(sessionId)}`, ctx.folder)
-  }
+  // T545 F6: where that is a session's own fact, its client is asked now and says why not.
+  const refusal = await armRefusal(addressOfTarget(sessionId))
+  if (refusal !== null) return steerError(refusal, ctx.folder)
   switch (target) {
     case 'not_harnu_spawned':
       return steerError('TARGET_NOT_HARNU_SPAWNED', ctx.folder)
@@ -4055,7 +4091,8 @@ const orchestratorArmHandler: Handler = async (args, ctx) => {
       return steerError('TARGET_OPERATOR_OWNED', ctx.folder)
   }
 
-  await arm(sessionId, ctx.folder)
+  const unread = await armedListRefusal(arm(sessionId, ctx.folder), ctx)
+  if (unread) return unread
 
   appendAudit({
     ts: Date.now(),
@@ -4094,7 +4131,8 @@ const orchestratorDisarmHandler: Handler = async (args, ctx) => {
       return steerError('TARGET_OPERATOR_OWNED', ctx.folder)
   }
 
-  await disarm(sessionId)
+  const unread = await armedListRefusal(disarm(sessionId), ctx)
+  if (unread) return unread
 
   appendAudit({
     ts: Date.now(),

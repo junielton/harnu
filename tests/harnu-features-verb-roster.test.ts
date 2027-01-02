@@ -63,8 +63,8 @@ const FEATURES_FILE = 'docs/harnu-features.md'
 
 /** Opens the "core verbs" sentence — the first half of the index. */
 const INDEX_START = 'The core verbs are available from the first turn:'
-/** First thing AFTER the index; the `capy://` resource URIs are not verbs. */
-const INDEX_END = 'Resources:'
+/** The index ends with its paragraph. */
+const INDEX_END = '\n\n'
 
 /**
  * Strips block comments and line comments.

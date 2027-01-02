@@ -8,6 +8,8 @@ import { BOOT_EXIT_FALLBACK_MS } from '../src/renderer/src/lib/boot-light'
  * faked: what is under test is which terminal lives in which host, which PTY each one talks
  * to, and that moving one between hosts never restarts it.
  */
+import ptBR from '../src/renderer/src/i18n/pt-BR.json'
+import { codexClientInfoForTests } from './helpers/client-infos'
 
 const fakes = vi.hoisted(() => {
   type Cb<T> = (v: T) => void
@@ -185,7 +187,11 @@ function fakeApi() {
     paneScreenSnapshot: vi.fn(),
     paneScreenDetach: vi.fn(),
     shellOpenExternal: vi.fn(),
-    explorerResolve: vi.fn()
+    explorerResolve: vi.fn(),
+    // A folder that goes away asks for the list again; no answer keeps the rows the test made.
+    foldersLoad: vi.fn(() => new Promise<never>(() => {})),
+    userProjectsList: vi.fn(() => new Promise<never>(() => {})),
+    orchestratorListArmed: vi.fn(() => new Promise<never>(() => {}))
   }
   return {
     api,
@@ -193,9 +199,16 @@ function fakeApi() {
     emit(ptyId: string, data: string, seq = 0): void {
       for (const cb of dataSubs.get(ptyId) ?? []) cb(data, seq)
     },
-    /** Main says a PTY ended. */
-    exit(ptyId: string, evt: { exitCode: number; reason?: string; hostRestart?: boolean }): void {
-      for (const cb of exitSubs.get(ptyId) ?? []) cb(evt)
+    /** Main says a PTY ended; by default, on its own. */
+    exit(
+      ptyId: string,
+      evt: {
+        exitCode?: number
+        reason?: string
+        hostRestart?: boolean
+      } = {}
+    ): void {
+      for (const cb of exitSubs.get(ptyId) ?? []) cb({ exitCode: 0, ...evt })
     },
     /** Main parked a session. */
     park(sessionKey: string): void {
@@ -229,6 +242,9 @@ const at = (id: string) => ({
   modified: new Date().toISOString()
 })
 
+/** The migrate handlers the host registered, to move a row as the store does. */
+let migrateHandlers = new Set<(from: string, to: string) => void>()
+
 async function load() {
   const { createPinia, setActivePinia } = await import('pinia')
   setActivePinia(createPinia())
@@ -242,6 +258,12 @@ async function load() {
     sessions: ['s1', 's2', 's3'].map(at)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
   } as any)
+  migrateHandlers = new Set()
+  const register = sessions.registerMigrateHandler
+  sessions.registerMigrateHandler = (fn) => {
+    migrateHandlers.add(fn)
+    return register(fn)
+  }
   host.installSessionHost()
   return { host, sessions }
 }
@@ -408,6 +430,165 @@ describe('session host (AC-5)', () => {
     FakeResizeObserver.fire(newEl)
     await settle(200)
     expect([t3.cols, t3.rows]).toEqual([72, 20])
+  })
+})
+
+describe('who a session belongs to (T545 stp-11)', () => {
+  // A walk, a comment or a message opens it again without a click. Nothing in the window says who started it.
+  it('a row that names nobody is never said to be an agent’s, also when it is woken', async () => {
+    const { host, sessions } = await load()
+    const main = hostEl(100, 30)
+    host.registerHost('main', main, { focusRegionId: 'main', primary: true })
+    await host.showInHost('main', 's1')
+    sessions.enqueueSessionWake('s2')
+    await settle(50)
+    const spawns = env.api.ptyCreate.mock.calls as unknown as Array<[Record<string, unknown>]>
+    expect(spawns.map(([o]) => [o.sessionKey, o.wakeGesture, o.spawnedBy])).toEqual([
+      ['s1', 'select', 'operator'],
+      ['s2', 'peer-message', 'operator']
+    ])
+  })
+})
+
+describe('the ticket of a start main asked for (T545 stp-11)', () => {
+  const codex = (agentStart?: string) => ({
+    provider: 'codex',
+    ...(agentStart ? { agentStart } : {})
+  })
+  const spawns = (): unknown[][] =>
+    (env.api.ptyCreate.mock.calls as unknown as Array<[Record<string, unknown>]>).map(([o]) => [
+      o.sessionKey,
+      o.agentStart
+    ])
+  /** `selected`: the operator looks at a session of theirs when the agent asks. */
+  async function asked(selected: boolean, ids: string[], main = (): void => {}) {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    if (selected) {
+      sessions.select('s1')
+      await host.showInHost('A', 's1')
+      env.api.ptyCreate.mockClear()
+    }
+    main()
+    for (const id of ids) {
+      const row = { folderPath: '/work/acme', syntheticId: id, correlationId: `c-${id}` }
+      sessions.insertAgentSession(row as never, 'go', undefined, codex(`ticket-${id}`))
+    }
+    return { host, sessions }
+  }
+
+  it('goes with the queued start of its own row, and with nothing after it', async () => {
+    const { host, sessions } = await asked(true, ['a', 'b'])
+    await vi.waitFor(() => expect(spawns()).toHaveLength(2))
+    expect(spawns()).toEqual([
+      ['a', 'ticket-a'],
+      ['b', 'ticket-b']
+    ])
+    sessions.reloadSession('a')
+    await host.showInHost('A', 'a')
+    expect(spawns()[2]).toEqual(['a', undefined])
+    // No part of the row holds it.
+    expect(JSON.stringify(sessions.allSessions)).not.toContain('ticket-')
+  })
+
+  it('a click that comes first starts the row without it', async () => {
+    let first = (_ptyId: string): void => {}
+    const { host } = await asked(true, ['first', 'a'], () =>
+      env.api.ptyCreate.mockImplementationOnce(() => new Promise<string>((done) => (first = done)))
+    )
+    await vi.waitFor(() => expect(spawns()).toEqual([['first', 'ticket-first']]))
+    await host.showInHost('A', 'a')
+    first('pty-first')
+    await settle(20)
+    expect(spawns().slice(1)).toEqual([['a', undefined]])
+  })
+
+  it('a click that fails takes it from the queued start as well', async () => {
+    let first = (_ptyId: string): void => {}
+    const { host } = await asked(true, ['first', 'a'], () =>
+      env.api.ptyCreate.mockImplementationOnce(() => new Promise<string>((done) => (first = done)))
+    )
+    await vi.waitFor(() => expect(spawns()).toHaveLength(1))
+    env.api.ptyCreate.mockRejectedValueOnce(new Error('not trusted'))
+    await host.showInHost('A', 'a')
+    await host.showInHost('A', 's1')
+    first('pty-first')
+    await vi.waitFor(() => expect(spawns().filter(([id]) => id === 'a')).toHaveLength(2))
+    expect(spawns().filter(([id]) => id === 'a')).toEqual([
+      ['a', undefined],
+      ['a', undefined]
+    ])
+  })
+
+  it('a row put on screen as it was made has it, whichever of the two starts it', async () => {
+    const queued = await asked(false, ['a'])
+    expect(queued.sessions.selectedId).toBe('a')
+    await settle(20)
+    expect(spawns()).toEqual([['a', 'ticket-a']])
+  })
+
+  it('so has one the screen starts while the queue is busy with a card', async () => {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    env.api.ptyCreate.mockImplementationOnce(() => new Promise<string>(() => {}))
+    const card = sessions.dispatchCardSession('/work/acme', 'go', undefined, {
+      ...codex(),
+      select: false
+    })
+    if (!card.ok) throw new Error(card.reason)
+    sessions.enqueueAgentBoot(card.sessionId, 'ticket-card')
+    await vi.waitFor(() => expect(spawns()).toEqual([[card.sessionId, 'ticket-card']]))
+    expect(sessions.selectedId).toBeNull()
+    const row = { folderPath: '/work/acme', syntheticId: 'a', correlationId: 'c-a' }
+    sessions.insertAgentSession(row as never, 'go', undefined, codex('ticket-a'))
+    expect(sessions.selectedId).toBe('a')
+    await host.showInHost('A', 'a')
+    expect(spawns()[1]).toEqual(['a', 'ticket-a'])
+  })
+
+  it('a start that failed has used it: a click and Retry have none', async () => {
+    const refuses = (): void =>
+      void env.api.ptyCreate.mockRejectedValueOnce(new Error('not trusted'))
+    const { host, sessions } = await asked(true, ['a'], refuses)
+    await vi.waitFor(() => expect(spawns()).toEqual([['a', 'ticket-a']]))
+    refuses()
+    await settle(20)
+    await host.showInHost('A', 'a')
+    sessions.retrySyntheticBoot('a')
+    await vi.waitFor(() => expect(spawns()).toHaveLength(3))
+    expect(spawns().slice(1)).toEqual([
+      ['a', undefined],
+      ['a', undefined]
+    ])
+  })
+
+  it('Retry drops one that was never used', async () => {
+    const { sessions } = await load()
+    sessions.enqueueAgentBoot('a', 'ticket-a')
+    sessions.enqueueAgentBoot('a')
+    expect(sessions.takeAgentStart('a', 'queue')).toBeUndefined()
+    sessions.enqueueAgentBoot('a', 'ticket-a')
+    sessions.closeSession('a')
+    expect(sessions.takeAgentStart('a', 'queue')).toBeUndefined()
+  })
+
+  it('a card of a manifest has it, one the operator dispatches does not', async () => {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    sessions.select('s1')
+    const { buildDispatchActions } = await import('../src/renderer/src/stores/command-dispatch')
+    const sent = buildDispatchActions().dispatchCardSession!(
+      '/work/acme',
+      'go',
+      undefined,
+      codex('ticket-card')
+    ) as Promise<{ sessionId: string }>
+    const { sessionId } = await sent
+    expect(spawns()).toEqual([[sessionId, 'ticket-card']])
+    const clicked = sessions.dispatchCardSession('/work/acme', 'go', undefined, codex())
+    if (!clicked.ok) throw new Error(clicked.reason)
+    await host.showInHost('A', clicked.sessionId)
+    expect(spawns()[1]).toEqual([clicked.sessionId, undefined])
   })
 })
 
@@ -757,6 +938,28 @@ describe('the boot record (boot light)', () => {
     sessions.findSessionById('s3')!.resumable = false
     await pending
     expect(host.sessionBoot('s3')!.done).toBe(true)
+  })
+
+  it('BUG-43: a client that does not run here says so in the operator’s language', async () => {
+    const { host, sessions } = await mainHost()
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+    const { useClientsStore } = await import('../src/renderer/src/stores/clients')
+    const { i18n } = await import('../src/renderer/src/i18n')
+    useClientsStore().infos = [{ ...codexClientInfoForTests(), unsupportedHere: 'Windows' }]
+    sessions.folders[0].sessions.push({ ...at('c-past'), provider: 'codex' } as never)
+    const before = i18n.global.locale.value
+    i18n.global.locale.value = 'pt-BR'
+    try {
+      env.api.ptyCreate.mockRejectedValueOnce(new Error('AgentLaunchError: in English'))
+      await host.showInHost('A', 'c-past')
+    } finally {
+      i18n.global.locale.value = before
+    }
+    const said = ptBR.clients.unsupportedHere
+      .replace('{client}', 'Codex CLI')
+      .replace('{system}', 'Windows')
+    expect(said).not.toBe('Codex CLI does not run on Windows yet.')
+    expect(useUiStore().toasts.map((t) => t.description)).toEqual([said])
   })
 
   it('nothing boots when there is nothing to wait for', async () => {
@@ -1185,5 +1388,542 @@ describe('a launch that failed counts as ended (BUG-13)', () => {
     held.refuse('closed')
     await shown
     expect(isRunningSession(row(), new Set<string>())).toBe(false)
+  })
+})
+
+// T545 F7: another client's start can be refused after its row exists (a folder Codex does not trust).
+describe('a card’s launch on another client, waited for (T545 F7)', () => {
+  const REFUSED = 'Codex would save this folder as trusted'
+  async function dispatched() {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    const res = sessions.dispatchCardSession('/work/acme', 'go', undefined, {
+      select: false,
+      provider: 'codex'
+    })
+    if (!res.ok) throw new Error(res.reason)
+    return { host, sessions, id: res.sessionId, refusal: sessions.cardLaunchRefusal(res.sessionId) }
+  }
+
+  it('refused: answers why, and its dead row goes away with its tab', async () => {
+    const { host, sessions, id, refusal } = await dispatched()
+    const tabClosed = vi.fn()
+    sessions.registerPutAwayHandler(tabClosed)
+    // The way an error of main reaches the window: the card's notice says main's own words only.
+    env.api.ptyCreate.mockRejectedValue(
+      new Error(`Error invoking remote method 'pty:create': Error: ${REFUSED}`)
+    )
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+    await host.showInHost('A', id)
+    expect(await refusal).toBe(REFUSED)
+    expect(tabClosed).toHaveBeenCalledWith(id)
+    // Whoever dispatched the card tells the operator, once.
+    expect(useUiStore().toasts).toEqual([])
+    expect(sessions.findSessionById(id)).toBeNull()
+  })
+
+  it('started: answers null, and the row stays', async () => {
+    const { host, sessions, id, refusal } = await dispatched()
+    await host.showInHost('A', id)
+    expect(await refusal).toBeNull()
+    expect(sessions.findSessionById(id)).toBeTruthy()
+  })
+
+  it('closed before it started: not a start', async () => {
+    const { host, sessions, id, refusal } = await dispatched()
+    const held = heldCreate()
+    const shown = host.showInHost('A', id)
+    await vi.waitFor(() => expect(env.api.ptyCreate).toHaveBeenCalled())
+    sessions.closeSession(id)
+    held.answer('pty-9')
+    await shown
+    expect(await refusal).toMatch(/closed/)
+  })
+
+  it('no answer in time counts as started: the row says how it goes on', async () => {
+    const { sessions } = await load()
+    vi.useFakeTimers()
+    try {
+      const res = sessions.dispatchCardSession('/work/acme', 'go', undefined, { provider: 'codex' })
+      if (!res.ok) throw new Error(res.reason)
+      const refusal = sessions.cardLaunchRefusal(res.sessionId)
+      // Under the 45 s main waits for the answer to its command.
+      await vi.advanceTimersByTimeAsync(40_000)
+      expect(await refusal).toBeNull()
+      expect(sessions.findSessionById(res.sessionId)).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
+describe('a row that goes away while it starts (T545 F5)', () => {
+  /** Main answers a launch only when the test says so. */
+  function holdLaunches(): Array<{ done: (ptyId: string) => void; fail: (e: Error) => void }> {
+    const held: ReturnType<typeof holdLaunches> = []
+    env.api.ptyCreate.mockImplementation(
+      () => new Promise<string>((done, fail) => held.push({ done, fail }))
+    )
+    return held
+  }
+  async function starting(provider?: string) {
+    const { host, sessions } = await load()
+    const el = hostEl(100, 30)
+    host.registerHost('A', el, { focusRegionId: 'main', primary: true })
+    const id = sessions.createNewSession(
+      '/work/acme',
+      undefined,
+      undefined,
+      provider ? { provider } : undefined
+    )!
+    const held = holdLaunches()
+    const shown = host.showInHost('A', id)
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    return { host, sessions, el, id, held, shown }
+  }
+  const nothingLeft = (host: Awaited<ReturnType<typeof load>>['host'], el: HTMLElement): void => {
+    expect(host.sessionInHost('A')).toBeNull()
+    expect(el.querySelectorAll('.xterm')).toHaveLength(0)
+    expect(fakes.FakeTerminal.all.every((t) => t.disposed)).toBe(true)
+  }
+
+  for (const provider of [undefined, 'copilot', 'antigravity', 'codex']) {
+    it(`${provider ?? 'claude'}: closed or dismissed, its process is stopped as soon as it is there`, async () => {
+      const { host, sessions, el, id, held, shown } = await starting(provider)
+      sessions.closeSession(id)
+      held[0].done('pty-9')
+      await shown
+      expect(env.api.ptyDestroy.mock.calls).toEqual([['pty-9']])
+      expect(host.livePtyIdFor(id)).toBeNull()
+      nothingLeft(host, el)
+    })
+  }
+
+  // BUG-13: a folder stays listed while something runs or starts in it, so its row is still there.
+  it('its folder removed: the folder stays, and so does the start', async () => {
+    const { host, sessions, id, held, shown } = await starting('codex')
+    sessions.onFolderRemoved({ path: '/work/acme' })
+    held[0].done('pty-9')
+    await shown
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+    expect(sessions.findSessionById(id)).toBeTruthy()
+    expect(host.livePtyIdFor(id)).toBe('pty-9')
+  })
+
+  /** The next model load answers with these folders, as after a change on disk. */
+  function onDisk(folders: Array<{ path: string; sessions?: string[] }>): void {
+    env.api.foldersLoad.mockResolvedValue(
+      folders.map(({ path, sessions = [] }) => ({
+        path,
+        alias: path.split('/').at(-1),
+        sessions: sessions.map((id) => ({
+          sessionId: id,
+          projectPath: path,
+          summary: id,
+          firstPrompt: id,
+          fullPath: `/home/u/.claude/projects/x/${id}.jsonl`,
+          created: '2026-12-29T10:00:00.000Z',
+          modified: '2026-12-29T10:00:00.000Z'
+        }))
+      })) as never
+    )
+    env.api.userProjectsList.mockResolvedValue({ projects: [], hiddenPaths: [] } as never)
+    env.api.orchestratorListArmed.mockResolvedValue([] as never)
+  }
+
+  // A worktree removed outside Harnu: no event names it, the next list just lacks it. BUG-13: it stays
+  // listed while something starts in it, so the start goes on.
+  for (const provider of [undefined, 'copilot', 'antigravity', 'codex']) {
+    it(`${provider ?? 'claude'}: its folder is gone at a reload: it stays, and so does the start`, async () => {
+      const { host, sessions, id, held, shown } = await starting(provider)
+      onDisk([{ path: '/work/other' }])
+      await sessions.reloadModel()
+      expect(sessions.findSessionById(id)).toBeTruthy()
+      held[0].done('pty-9')
+      await shown
+      expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+      expect(host.livePtyIdFor(id)).toBe('pty-9')
+    })
+  }
+
+  it('a reload that still has its folder leaves it alone', async () => {
+    const { host, sessions, id, held, shown } = await starting('codex')
+    onDisk([{ path: '/work/acme' }])
+    await sessions.reloadModel()
+    held[0].done('pty-9')
+    await shown
+    expect(host.livePtyIdFor(id)).toBe('pty-9')
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+
+  it('a row that a reload moves to another folder keeps its terminal', async () => {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    const held = holdLaunches()
+    const shown = host.showInHost('A', 's1')
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    onDisk([{ path: '/work/acme-wt', sessions: ['s1'] }])
+    await sessions.reloadModel()
+    // BUG-13: the folder it started in is kept for now, without the row.
+    expect(sessions.folders.map((f) => [f.path, f.sessions.map((s) => s.sessionId)])).toEqual([
+      ['/work/acme-wt', ['s1']],
+      ['/work/acme', []]
+    ])
+    held[0].done('pty-9')
+    await shown
+    expect(host.livePtyIdFor('s1')).toBe('pty-9')
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+
+  it('a row that becomes its real one in a reload keeps its terminal under that id', async () => {
+    const { host, sessions, id, held, shown } = await starting('codex')
+    const { bindIdentity } = await import('../src/renderer/src/lib/identity-claims')
+    bindIdentity(id, 'thr-1')
+    onDisk([{ path: '/work/acme', sessions: ['thr-1'] }])
+    await sessions.reloadModel()
+    expect(sessions.findSessionById(id)).toBeFalsy()
+    held[0].done('pty-9')
+    await shown
+    expect(host.livePtyIdFor('thr-1')).toBe('pty-9')
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+
+  it('a session that runs is left as it was when a reload lacks its folder', async () => {
+    const { host, sessions, id, held, shown } = await starting('codex')
+    held[0].done('pty-9')
+    await shown
+    onDisk([{ path: '/work/other' }])
+    await sessions.reloadModel()
+    expect(sessions.findSessionById(id)).toBeTruthy()
+    expect(host.livePtyIdFor(id)).toBe('pty-9')
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+
+  it('a folder that is removed leaves a session that runs as it was', async () => {
+    const { host, sessions, id, held, shown } = await starting('codex')
+    held[0].done('pty-9')
+    await shown
+    sessions.onFolderRemoved({ path: '/work/acme' })
+    expect(sessions.findSessionById(id)).toBeTruthy()
+    expect(host.livePtyIdFor(id)).toBe('pty-9')
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+
+  it('closed before anything was launched: nothing is launched', async () => {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    const id = sessions.createNewSession('/work/acme')!
+    const shown = host.showInHost('A', id)
+    sessions.closeSession(id)
+    await shown
+    expect(env.api.ptyCreate).not.toHaveBeenCalled()
+  })
+
+  it('a launch that fails after the row went away says nothing', async () => {
+    const { sessions, id, held, shown } = await starting('codex')
+    const { useUiStore } = await import('../src/renderer/src/stores/ui')
+    sessions.closeSession(id)
+    held[0].fail(new Error('no server'))
+    await shown
+    expect(useUiStore().toasts).toEqual([])
+  })
+
+  it('a background start is stopped too', async () => {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    const held = holdLaunches()
+    const res = sessions.dispatchCardSession('/work/acme', 'do it', undefined, {
+      select: false,
+      provider: 'codex'
+    })
+    const id = res.ok ? res.sessionId : ''
+    sessions.enqueueAgentBoot(id)
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    sessions.closeSession(id)
+    held[0].done('pty-9')
+    await vi.waitFor(() => expect(env.api.ptyDestroy.mock.calls).toEqual([['pty-9']]))
+    expect(host.livePtyIdFor(id)).toBeNull()
+  })
+
+  it('archived and opened again while it starts: one process, the new one, after the old is gone', async () => {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    const held = holdLaunches()
+    const first = host.showInHost('A', 's1')
+    await vi.waitFor(() => expect(held).toHaveLength(1))
+    ;(window.api as unknown as Record<string, unknown>).archiveSet = vi.fn(async () => {})
+    sessions.archiveSession('s1')
+    const again = host.showInHost('A', 's1')
+    await settle(5)
+    expect(held).toHaveLength(1)
+    held[0].done('pty-old')
+    await vi.waitFor(() => expect(held).toHaveLength(2))
+    expect(env.api.ptyDestroy.mock.calls).toEqual([['pty-old']])
+    held[1].done('pty-new')
+    await Promise.all([first, again])
+    expect(host.livePtyIdFor('s1')).toBe('pty-new')
+    expect(host.sessionInHost('A')).toBe('s1')
+    expect(env.api.ptyDestroy).toHaveBeenCalledTimes(1)
+  })
+
+  it('restarted while it starts: one process, the new one', async () => {
+    const { host, sessions, id, held, shown } = await starting('codex')
+    sessions.reloadSession(id)
+    held[0].done('pty-old')
+    await vi.waitFor(() => expect(held).toHaveLength(2))
+    held[1].done('pty-new')
+    await shown
+    await vi.waitFor(() => expect(host.livePtyIdFor(id)).toBe('pty-new'))
+    expect(env.api.ptyDestroy.mock.calls).toEqual([['pty-old']])
+  })
+
+  it('a row that takes its real id while it starts keeps its terminal under that id', async () => {
+    const { host, sessions, id, held, shown } = await starting()
+    const row = sessions.findSessionById(id)!
+    const migrate = [...migrateHandlers]
+    row.sessionId = 'real-1'
+    for (const fn of migrate) fn(id, 'real-1')
+    held[0].done('pty-9')
+    await shown
+    expect(host.livePtyIdFor('real-1')).toBe('pty-9')
+    expect(host.livePtyIdFor(id)).toBeNull()
+    expect(host.sessionInHost('A')).toBe('real-1')
+    expect(env.api.ptyRekey).toHaveBeenCalledWith(id, 'real-1')
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+})
+
+describe('a session that ends after its row took another id (T545 F5)', () => {
+  /** A session opened as `s1`, whose row is `real-1` by now, as after `/new` in Codex. */
+  async function moved() {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(80, 24), { focusRegionId: 'main', primary: true })
+    await host.showInHost('A', 's1')
+    const row = sessions.findSessionById('s1')!
+    row.sessionId = 'real-1'
+    for (const fn of [...migrateHandlers]) fn('s1', 'real-1')
+    // The conversation it left has a row of its own.
+    sessions.folders[0].sessions.push({ ...row, sessionId: 's1', taskState: undefined })
+    sessions.applyTaskState('real-1', 'working')
+    return (id: string) => sessions.findSessionById(id)!.taskState
+  }
+
+  it('the row it has now ends, not the one it left', async () => {
+    const stateOf = await moved()
+    env.exit('pty-1')
+    expect([stateOf('real-1'), stateOf('s1')]).toEqual(['completed', undefined])
+  })
+})
+
+// `/resume` in one terminal of a conversation another one had: both rows become that one.
+describe('two terminals whose rows become the same conversation (T545 F5)', () => {
+  const move = (from: string, to: string): void => {
+    for (const fn of [...migrateHandlers]) fn(from, to)
+  }
+  /** `s1` (pty-1) in host A and `s2` (pty-2) in host B. */
+  async function two() {
+    const { host, sessions } = await load()
+    const a = hostEl(80, 24)
+    const b = hostEl(80, 24)
+    host.registerHost('A', a, { focusRegionId: 'main', primary: true })
+    host.registerHost('B', b, { focusRegionId: 'side' })
+    await host.showInHost('A', 's1')
+    await host.showInHost('B', 's2')
+    const terminalsIn = (el: HTMLElement): string[] =>
+      [...el.querySelectorAll('.xterm')].map(
+        (x) => `pty-${fakes.FakeTerminal.all.findIndex((t) => t.element === x) + 1}`
+      )
+    return { host, sessions, terminalsIn, a, b }
+  }
+
+  it.each([
+    ['the running one was there first', ['s2', 's1']],
+    ['the ended one was there first', ['s1', 's2']]
+  ])('one ended: the running one is kept, when %s', async (_, order) => {
+    const { host, sessions, terminalsIn, a, b } = await two()
+    env.exit('pty-1')
+    for (const row of order) move(row, 'both')
+    // Host B asked last, so it has the terminal; the ended one is gone from the page.
+    expect(terminalsIn(b)).toEqual(['pty-2'])
+    expect(terminalsIn(a)).toEqual([])
+    expect(termOf('pty-1').disposed).toBe(true)
+    expect(termOf('pty-2').disposed).toBe(false)
+    expect(sessions.isSessionLive('both')).toBe(true)
+    // Nothing in main moves the ended one's key over the running one's.
+    expect(env.api.ptyRekey.mock.calls).toContainEqual(['s2', 'both'])
+    if (order[0] === 's2') expect(env.api.ptyRekey.mock.calls).toHaveLength(1)
+    // What is typed goes to the running one, and closing the row ends it.
+    expect(host.sessionInHost('B')).toBe('both')
+    sessions.closeSession('both')
+    expect(env.api.ptyDestroy.mock.calls.flat()).toContain('pty-2')
+  })
+
+  it('the host that showed the ended one shows the running one', async () => {
+    const { host, sessions, terminalsIn, a } = await two()
+    await host.showInHost('B', null)
+    env.exit('pty-1')
+    move('s2', 'both')
+    move('s1', 'both')
+    expect(terminalsIn(a)).toEqual(['pty-2'])
+    expect(sessions.isSessionLive('both')).toBe(true)
+  })
+
+  it('both ended: one of them stays, and the other is let go', async () => {
+    const { host, terminalsIn, a, b } = await two()
+    env.exit('pty-1')
+    env.exit('pty-2')
+    move('s1', 'both')
+    move('s2', 'both')
+    expect(termOf('pty-1').disposed).toBe(true)
+    expect(termOf('pty-2').disposed).toBe(false)
+    expect(terminalsIn(a)).toEqual([])
+    expect(terminalsIn(b)).toEqual(['pty-2'])
+    expect(host.sessionInHost('B')).toBe('both')
+  })
+
+  it('the group that shows the ended one shows the moved one at once', async () => {
+    const { host, terminalsIn, a } = await two()
+    await host.showInHost('B', null)
+    env.exit('pty-1')
+    move('s1', 'both')
+    move('s2', 'both')
+    expect(terminalsIn(a)).toEqual(['pty-2'])
+    expect(host.sessionInHost('A')).toBe('both')
+  })
+
+  it('both run: neither is ended by the move', async () => {
+    const { b, terminalsIn } = await two()
+    move('s1', 'both')
+    move('s2', 'both')
+    expect([termOf('pty-1').disposed, termOf('pty-2').disposed]).toEqual([false, false])
+    expect(terminalsIn(b)).toEqual(['pty-2'])
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+
+  it('in every other case the terminal moves as it did, ended or not', async () => {
+    const { host, terminalsIn, a, b } = await two()
+    env.exit('pty-1')
+    move('s1', 'real-1')
+    move('s2', 'real-2')
+    expect(env.api.ptyRekey.mock.calls).toEqual([
+      ['s1', 'real-1'],
+      ['s2', 'real-2']
+    ])
+    expect([host.sessionInHost('A'), host.sessionInHost('B')]).toEqual(['real-1', 'real-2'])
+    expect(terminalsIn(a)).toEqual(['pty-1'])
+    expect(terminalsIn(b)).toEqual(['pty-2'])
+    expect(env.api.ptyDestroy).not.toHaveBeenCalled()
+  })
+})
+
+describe('an ended row of another client, opened again (T545 F5)', () => {
+  const PROMPT = 'migrate the database'
+  type Agent = { provider: string; prompt?: string; resumeNativeId?: string }
+  const launches = (): Agent[] =>
+    (env.api.ptyCreate.mock.calls as unknown as Array<[{ agent: Agent }]>).map(([o]) => o.agent)
+  async function dispatched(provider: string) {
+    const { host, sessions } = await load()
+    host.registerHost('A', hostEl(100, 30), { focusRegionId: 'main', primary: true })
+    const res = sessions.dispatchCardSession('/work/acme', PROMPT, undefined, {
+      select: false,
+      provider
+    })
+    const id = res.ok ? res.sessionId : ''
+    const row = sessions.findSessionById(id)!
+    /** The launch of `open` waits; `during` runs meanwhile, then the row is restarted. */
+    const restartWhileStarting = async (during: () => void, end: 'opens' | 'fails') => {
+      let settleFirst = (): void => {}
+      env.api.ptyCreate.mockImplementationOnce(
+        () =>
+          new Promise<string>((done, fail) => {
+            settleFirst = () => (end === 'opens' ? done('pty-old') : fail(new Error('no terminal')))
+          })
+      )
+      const shown = host.showInHost('A', id)
+      await vi.waitFor(() => expect(launches()).toHaveLength(1))
+      during()
+      sessions.reloadSession(id)
+      settleFirst()
+      await shown
+      await vi.waitFor(() => expect(launches()).toHaveLength(2))
+    }
+    return { host, row, open: () => host.showInHost('A', id), restartWhileStarting }
+  }
+
+  // No client was probed in this file: what the row knows is all there is.
+  it('resumes the session its client named, and the first prompt runs once', async () => {
+    const { host, row, open } = await dispatched('codex')
+    await open()
+    expect(launches()).toMatchObject([{ provider: 'codex', prompt: PROMPT }])
+    Object.assign(row, { boundNativeId: 'thr-1', idFromClient: true })
+    env.exit('pty-1')
+    await host.showInHost('A', null)
+    await open()
+    expect(launches()[1]).toEqual({ provider: 'codex', resumeNativeId: 'thr-1' })
+  })
+
+  it('with no id to resume, starts afresh without the prompt', async () => {
+    const { host, open } = await dispatched('antigravity')
+    await open()
+    env.exit('pty-1')
+    await host.showInHost('A', null)
+    await open()
+    expect(launches()[1]).toEqual({ provider: 'antigravity' })
+  })
+
+  // Codex names the session before its terminal is there.
+  it('a launch bound to its session whose terminal never opened: the next one resumes it, with the prompt', async () => {
+    const { host, row, open } = await dispatched('codex')
+    env.api.ptyCreate.mockImplementationOnce(async () => {
+      Object.assign(row, { boundNativeId: 'thr-1', idFromClient: true })
+      throw new Error('no terminal')
+    })
+    await open()
+    await host.showInHost('A', null)
+    await open()
+    expect(launches()[1]).toEqual({ provider: 'codex', resumeNativeId: 'thr-1', prompt: PROMPT })
+    env.exit('pty-1')
+    await host.showInHost('A', null)
+    await open()
+    expect(launches()[2]).toEqual({ provider: 'codex', resumeNativeId: 'thr-1' })
+  })
+
+  it('restarted while it starts, and its terminal did open: the prompt is sent once', async () => {
+    const { row, restartWhileStarting } = await dispatched('codex')
+    await restartWhileStarting(
+      () => Object.assign(row, { boundNativeId: 'thr-1', idFromClient: true }),
+      'opens'
+    )
+    expect(launches()).toEqual([
+      { provider: 'codex', prompt: PROMPT },
+      { provider: 'codex', resumeNativeId: 'thr-1' }
+    ])
+  })
+
+  it('the same with no id yet: the prompt is sent once', async () => {
+    const { restartWhileStarting } = await dispatched('antigravity')
+    await restartWhileStarting(() => {}, 'opens')
+    expect(launches()).toEqual([
+      { provider: 'antigravity', prompt: PROMPT },
+      { provider: 'antigravity' }
+    ])
+  })
+
+  it('restarted while it starts, and no terminal opened: the new one has the prompt', async () => {
+    const { row, restartWhileStarting } = await dispatched('codex')
+    await restartWhileStarting(
+      () => Object.assign(row, { boundNativeId: 'thr-1', idFromClient: true }),
+      'fails'
+    )
+    expect(launches()[1]).toEqual({ provider: 'codex', resumeNativeId: 'thr-1', prompt: PROMPT })
+  })
+
+  it('a launch that failed sent nothing, so the prompt goes with the next one', async () => {
+    env.api.ptyCreate.mockRejectedValueOnce(new Error('no server'))
+    const { host, open } = await dispatched('codex')
+    await open()
+    await host.showInHost('A', null)
+    await open()
+    expect(launches()[1]).toMatchObject({ provider: 'codex', prompt: PROMPT })
   })
 })

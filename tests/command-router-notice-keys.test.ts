@@ -31,6 +31,28 @@ describe('noticeI18nOf', () => {
     }
   })
 
+  it('both locales hold the notice of a session that opened Read only (T545 F8)', () => {
+    for (const locale of [en, ptBR]) {
+      expect(locale.clients.notice.openedReadOnlyTitle).toContain('{client}')
+      expect(locale.clients.notice.openedReadOnlyDescription).toContain('/permissions')
+      expect(locale.clients.notice.notesUnreadableDescription).toContain('/permissions')
+      expect(locale.clients.notice.fullAccessTakenTitle).toContain('{client}')
+      expect(locale.clients.notice.fullAccessTakenDescription).toContain('/permissions')
+      expect(locale.clients.notice.notNotedTitle).toContain('{client}')
+      expect(locale.clients.notice.notNotedDescription).toMatch(/Harnu/)
+    }
+  })
+
+  it('a new session that started unguarded has its notice in both locales (T545 stp-13)', () => {
+    const titleKey = 'orchestrator.notice.unguardedTitle'
+    expect(noticeI18nOf({ titleKey })).toEqual({ titleKey })
+    for (const { orchestrator } of [en, ptBR]) {
+      expect(orchestrator.notice.unguardedTitle).toBeTruthy()
+      expect(orchestrator.notice.unguardedDescription).toContain('{why}')
+      expect(orchestrator.unreadableBody).toContain('{why}')
+    }
+  })
+
   it('both locales hold the two client notice strings with their placeholders', () => {
     for (const locale of [en, ptBR]) {
       const notice = (locale.clients as unknown as { notice: Record<string, string> }).notice

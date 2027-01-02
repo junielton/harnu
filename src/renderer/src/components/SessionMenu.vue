@@ -176,8 +176,19 @@ function isRemoteControlOn(sessionId: string): boolean {
  */
 function onToggleOrchestrator(sessionId: string): void {
   const next = !sessions.isSessionOrchestratorOn(sessionId)
-  void sessions.toggleOrchestrator(sessionId, next)
-  ui.pushToast({ kind: 'success', title: t('sessionMenu.restarted') })
+  sessions.toggleOrchestrator(sessionId, next).then(
+    () => ui.pushToast({ kind: 'success', title: t('sessionMenu.restarted') }),
+    (err: unknown) => {
+      // T545 stp-13: Harnu cannot read who is an orchestrator, and changes nothing then.
+      const why = /ARMED_LIST_UNREADABLE: ([\s\S]*)$/.exec(String(err))?.[1]
+      // T545 F6: else the client stopped asking Harnu about this session's calls since the menu opened.
+      ui.pushToast({
+        kind: 'danger',
+        title: t(why ? 'orchestrator.unreadable' : 'orchestrator.refused'),
+        description: why ? t('orchestrator.unreadableBody', { why }) : t('orchestrator.refusedBody')
+      })
+    }
+  )
 }
 
 function isOrchestratorOn(sessionId: string): boolean {
@@ -562,6 +573,14 @@ function closeAfterAction(): void {
 }
 
 const keyboardInMenu = (): boolean => !!rootRef.value?.contains(document.activeElement)
+
+// T545 F6: Codex tells nobody when the operator trusts Harnu's hook, so what the menu offers is asked now.
+watch(
+  () => (menuState.value.open ? menuState.value.sessionId : null),
+  (id) => {
+    if (id) sessions.refreshOrchestratorGate(id)
+  }
+)
 
 watch(
   () => menuState.value.open,

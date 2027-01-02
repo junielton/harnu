@@ -3,12 +3,15 @@
  * key at a time. Every other byte stays: comments, trailing commas, CRLF line ends, unknown keys.
  * Temp dirs only, never the real home.
  */
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { promises as fs } from 'node:fs'
 import * as path from 'node:path'
 import { findNodeAtLocation, parseTree } from 'jsonc-parser'
 import { readClientConfig, patchClientConfig } from '../src/main/client-config-writer'
 import { realTmpdir } from './helpers/tmp'
+
+// One test does 1,500 rounds of real file writes: 9 s on a quiet Mac, over 30 s on a loaded one.
+vi.setConfig({ testTimeout: 120_000 })
 
 const WRITABLE = ['theme', 'model', 'beep', 'banner']
 const FIXTURE = [
@@ -284,11 +287,14 @@ describe('round trip over many layouts (seeded)', () => {
     return pick([text, `${text}\n`])
   }
 
-  it('parses to the patched object and keeps every comment', async () => {
+  it('parses to the patched object and keeps every comment', async ({ signal }) => {
+    // Its own file, and no round after a timeout: the next test must not meet this one's writes.
+    const own = file
     for (let round = 0; round < 600; round++) {
+      signal.throwIfAborted()
       const before = layout(document())
-      await fs.writeFile(file, before)
-      const expected = (await readClientConfig(file)).settings
+      await fs.writeFile(own, before)
+      const expected = (await readClientConfig(own)).settings
       const key = pick(KEYS)
       const remove = pick([true, false])
       const value = pick(VALUES)
@@ -306,11 +312,11 @@ describe('round trip over many layouts (seeded)', () => {
       const old = findNodeAtLocation(tree, key.split('.'))
       const comments = (t: string): number => t.split('// keep').length - 1
       const inside = old ? comments(before.slice(old.offset, old.offset + old.length)) : 0
-      const r = await patchClientConfig(file, KEYS, patch)
-      const after = await fs.readFile(file, 'utf8')
+      const r = await patchClientConfig(own, KEYS, patch)
+      const after = await fs.readFile(own, 'utf8')
       const context = JSON.stringify({ before, patch, after })
       expect(r.ok, context).toBe(true)
-      expect((await readClientConfig(file)).settings, context).toEqual(expected)
+      expect((await readClientConfig(own)).settings, context).toEqual(expected)
       expect(comments(after), context).toBeGreaterThanOrEqual(comments(before) - inside)
       expect(comments(after), context).toBeLessThanOrEqual(comments(before))
     }
@@ -395,10 +401,10 @@ describe.skipIf(process.platform === 'win32')('permissions, links and atomicity'
 /** Verification of E7, round 2: a reset could take a comment, a duplicate or a CR-only file with it. */
 describe('a reset removes the key, its value and one comma, nothing else', () => {
   const KEYS = ['v', 'n.v', 'model']
-  async function run(before: string, patch: Parameters<typeof patchClientConfig>[2]) {
-    await fs.writeFile(file, before)
-    const result = await patchClientConfig(file, KEYS, patch, { backup: false })
-    return { result, after: await fs.readFile(file, 'utf8') }
+  async function run(before: string, patch: Parameters<typeof patchClientConfig>[2], own = file) {
+    await fs.writeFile(own, before)
+    const result = await patchClientConfig(own, KEYS, patch, { backup: false })
+    return { result, after: await fs.readFile(own, 'utf8') }
   }
 
   it.each([
@@ -423,13 +429,16 @@ describe('a reset removes the key, its value and one comma, nothing else', () =>
     expect(after).toBe(expected)
   })
 
-  it('keeps every comment and every other key, wherever the comments are', async () => {
+  it('keeps every comment and every other key, wherever the comments are', async ({ signal }) => {
+    // As in the round trip above.
+    const own = file
     let seed = 11
     const next = (n: number): number => {
       seed = (seed * 48271) % 2147483647
       return seed % n
     }
     for (let round = 0; round < 1500; round++) {
+      signal.throwIfAborted()
       const eol = next(2) ? '\n' : '\r\n'
       let count = 0
       const gap = (): string => {
@@ -453,13 +462,13 @@ describe('a reset removes the key, its value and one comma, nothing else', () =>
       const inner = object(keys)
       const before = nested ? `{${gap()}"n":${gap()}${inner}${gap()}}${eol}` : `${inner}${eol}`
       const key = nested ? 'n.v' : 'v'
-      await fs.writeFile(file, before)
-      const expected = (await readClientConfig(file)).settings
+      await fs.writeFile(own, before)
+      const expected = (await readClientConfig(own)).settings
       delete ((nested ? expected.n : expected) as Record<string, unknown>).v
-      const { result, after } = await run(before, { unset: [key] })
+      const { result, after } = await run(before, { unset: [key] }, own)
       const context = JSON.stringify({ before, after })
       expect(result.ok, context).toBe(true)
-      expect((await readClientConfig(file)).settings, context).toEqual(expected)
+      expect((await readClientConfig(own)).settings, context).toEqual(expected)
       const comments = (t: string): string[] => t.match(/\/\*c\d+\*\/|\/\/c\d+/g) ?? []
       expect(comments(after), context).toEqual(comments(before))
     }

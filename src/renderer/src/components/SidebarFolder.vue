@@ -24,6 +24,7 @@ import { useColourTagsStore } from '../stores/colour-tags'
 import { terminalView } from '../lib/unmanaged-clients'
 import { agentsShown } from '../lib/session-limits'
 import { clientIconTitle } from '../lib/client-choice'
+import { warningLines } from '../lib/session-limits'
 import { useClientsStore } from '../stores/clients'
 import {
   Bot,
@@ -51,6 +52,15 @@ const clients = useClientsStore()
 /** T545 D4: the tooltip of a row's client icon, or null for a Claude Code row (no icon). */
 function clientIcon(s: Session): string | null {
   return clientIconTitle(s.provider, clients.infoFor(s.provider), t)
+}
+/** The crown takes the client icon's place, so its title names the client as well (T545 F6). */
+const crownTitle = (s: Session): string =>
+  [t('sidebar.orchestratorBadge'), clientIcon(s)].filter(Boolean).join(' · ')
+/** T545 stp-10: what the row warns about, after the title of what it hides. Null when there is nothing. */
+function warningTitle(s: Session): string | null {
+  const lines = warningLines(sessions.sessionWarnings(s.sessionId), t)
+  const hidden = sessions.isSessionOrchestratorOn(s.sessionId) ? crownTitle(s) : clientIcon(s)
+  return lines.length ? [hidden, lines.join(' ')].filter(Boolean).join(' · ') : null
 }
 const settings = useSettingsStore()
 const hoverPreview = useHoverPreview()
@@ -393,22 +403,31 @@ function onSelectTeammate(session: Session): void {
             data-dsqa-part="session-trailing-icon"
             class="flex h-3.5 w-3.5 shrink-0 items-center justify-center"
           >
-            <Bot
-              v-if="clientIcon(s)"
-              data-client-icon
+            <TriangleAlert
+              v-if="warningTitle(s)"
+              data-session-warning
               :size="12"
               :stroke-width="1.6"
-              :class="sessions.selectedId === s.sessionId ? 'text-text-2' : 'text-text-4'"
-              :aria-label="clientIcon(s)!"
-              :title="clientIcon(s)!"
+              class="text-warning"
+              :aria-label="warningTitle(s)!"
+              :title="warningTitle(s)!"
             />
             <Crown
               v-else-if="sessions.isSessionOrchestratorOn(s.sessionId)"
               :size="12"
               :stroke-width="1.6"
               class="text-warning opacity-85"
-              :aria-label="$t('sidebar.orchestratorBadge')"
-              :title="$t('sidebar.orchestratorBadge')"
+              :aria-label="crownTitle(s)"
+              :title="crownTitle(s)"
+            />
+            <Bot
+              v-else-if="clientIcon(s)"
+              data-client-icon
+              :size="12"
+              :stroke-width="1.6"
+              :class="sessions.selectedId === s.sessionId ? 'text-text-2' : 'text-text-4'"
+              :aria-label="clientIcon(s)!"
+              :title="clientIcon(s)!"
             />
           </span>
         </span>
