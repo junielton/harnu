@@ -1,5 +1,5 @@
 {
-  "date": "2027-01-01T22:49:35.015Z",
+  "date": "2027-01-02T00:12:06.808Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "bare-a-local-model: the guide is not in a request": {
@@ -42,7 +42,7 @@
     "cases": {
       "bare-a-local-model": {
         "first": {
-          "total": 45994,
+          "total": 46012,
           "instructions": 0,
           "tools": 16738,
           "guideTimes": 0,
@@ -58,13 +58,13 @@
           },
           "items": [
             "developer 21184 You are a coding agent running in the Codex CLI, a",
-            "developer 5075 <skills_instructions>\n## Skills\nA skill is a set o",
-            "user 1425 <environment_context>\n  <cwd>…",
+            "developer 5079 <skills_instructions>\n## Skills\nA skill is a set o",
+            "user 1439 <environment_context>\n  <cwd>…",
             "user 148 first bare-a-local-model"
           ]
         },
         "second": {
-          "total": 46242,
+          "total": 46260,
           "instructions": 0,
           "tools": 16738,
           "guideTimes": 0,
@@ -80,8 +80,8 @@
           },
           "items": [
             "developer 21184 You are a coding agent running in the Codex CLI, a",
-            "developer 5075 <skills_instructions>\n## Skills\nA skill is a set o",
-            "user 1425 <environment_context>\n  <cwd>…",
+            "developer 5079 <skills_instructions>\n## Skills\nA skill is a set o",
+            "user 1439 <environment_context>\n  <cwd>…",
             "user 148 first bare-a-local-model",
             "assistant 97 ok",
             "user 149 second bare-a-local-model"
@@ -90,7 +90,7 @@
       },
       "operator-a-local-model": {
         "first": {
-          "total": 225507,
+          "total": 225986,
           "instructions": 0,
           "tools": 190835,
           "guideTimes": 1,
@@ -110,13 +110,13 @@
           },
           "items": [
             "developer 21184 You are a coding agent running in the Codex CLI, a",
-            "developer 10487 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
-            "user 1425 <environment_context>\n  <cwd>…",
+            "developer 10952 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1439 <environment_context>\n  <cwd>…",
             "user 152 first operator-a-local-model"
           ]
         },
         "second": {
-          "total": 225759,
+          "total": 226238,
           "instructions": 0,
           "tools": 190835,
           "guideTimes": 1,
@@ -136,19 +136,19 @@
           },
           "items": [
             "developer 21184 You are a coding agent running in the Codex CLI, a",
-            "developer 10487 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
-            "user 1425 <environment_context>\n  <cwd>…",
+            "developer 10952 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1439 <environment_context>\n  <cwd>…",
             "user 152 first operator-a-local-model",
             "assistant 97 ok",
             "user 153 second operator-a-local-model"
           ]
         },
-        "harnuAdds": 179513,
+        "harnuAdds": 179974,
         "toolsDefined": 1
       },
       "recipient-a-local-model": {
         "first": {
-          "total": 55411,
+          "total": 55875,
           "instructions": 0,
           "tools": 24176,
           "guideTimes": 1,
@@ -168,13 +168,13 @@
           },
           "items": [
             "developer 21184 You are a coding agent running in the Codex CLI, a",
-            "developer 7049 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
-            "user 1425 <environment_context>\n  <cwd>…",
+            "developer 7499 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1439 <environment_context>\n  <cwd>…",
             "user 153 first recipient-a-local-model"
           ]
         },
         "second": {
-          "total": 55664,
+          "total": 56128,
           "instructions": 0,
           "tools": 24176,
           "guideTimes": 1,
@@ -194,19 +194,19 @@
           },
           "items": [
             "developer 21184 You are a coding agent running in the Codex CLI, a",
-            "developer 7049 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
-            "user 1425 <environment_context>\n  <cwd>…",
+            "developer 7499 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1439 <environment_context>\n  <cwd>…",
             "user 153 first recipient-a-local-model",
             "assistant 97 ok",
             "user 154 second recipient-a-local-model"
           ]
         },
-        "harnuAdds": 9417,
+        "harnuAdds": 9863,
         "toolsDefined": 1
       },
       "worker-a-local-model": {
         "first": {
-          "total": 66431,
+          "total": 66763,
           "instructions": 0,
           "tools": 33846,
           "guideTimes": 1,
@@ -226,13 +226,13 @@
           },
           "items": [
             "developer 21184 You are a coding agent running in the Codex CLI, a",
-            "developer 8402 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
-            "user 1425 <environment_context>\n  <cwd>…",
+            "developer 8720 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1439 <environment_context>\n  <cwd>…",
             "user 150 first worker-a-local-model"
           ]
         },
         "second": {
-          "total": 66681,
+          "total": 67013,
           "instructions": 0,
           "tools": 33846,
           "guideTimes": 1,
@@ -252,19 +252,19 @@
           },
           "items": [
             "developer 21184 You are a coding agent running in the Codex CLI, a",
-            "developer 8402 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
-            "user 1425 <environment_context>\n  <cwd>…",
+            "developer 8720 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1439 <environment_context>\n  <cwd>…",
             "user 150 first worker-a-local-model",
             "assistant 97 ok",
             "user 151 second worker-a-local-model"
           ]
         },
-        "harnuAdds": 20437,
+        "harnuAdds": 20751,
         "toolsDefined": 1
       },
       "operator-before-a-local-model": {
         "first": {
-          "total": 392439,
+          "total": 392457,
           "instructions": 0,
           "tools": 190835,
           "guideTimes": 1,
@@ -284,13 +284,13 @@
           },
           "items": [
             "developer 21184 You are a coding agent running in the Codex CLI, a",
-            "developer 177412 <!-- harnu-features v222 (2027-01-01) -->\n\n# You a",
-            "user 1425 <environment_context>\n  <cwd>…",
+            "developer 177416 <!-- harnu-features v222 (2027-01-01) -->\n\n# You a",
+            "user 1439 <environment_context>\n  <cwd>…",
             "user 159 first operator-before-a-local-model"
           ]
         },
         "second": {
-          "total": 392698,
+          "total": 392716,
           "instructions": 0,
           "tools": 190835,
           "guideTimes": 1,
@@ -310,8 +310,8 @@
           },
           "items": [
             "developer 21184 You are a coding agent running in the Codex CLI, a",
-            "developer 177412 <!-- harnu-features v222 (2027-01-01) -->\n\n# You a",
-            "user 1425 <environment_context>\n  <cwd>…",
+            "developer 177416 <!-- harnu-features v222 (2027-01-01) -->\n\n# You a",
+            "user 1439 <environment_context>\n  <cwd>…",
             "user 159 first operator-before-a-local-model",
             "assistant 97 ok",
             "user 160 second operator-before-a-local-model"

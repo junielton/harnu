@@ -127,15 +127,19 @@ topics from `docs/harnu-features.md`. Real Codex 0.180.0, the same measurement:
 
 | Harnu's part, tokens (characters) | gpt-6.1-sol   | gpt-5.5       | Target |
 | --------------------------------- | ------------- | ------------- | ------ |
-| A session you start               | 1,244 (5,635) | 1,675 (7,390) | 2,000  |
-| One an agent starts               | 519 (2,079)   | 950 (3,953)   | 1,500  |
-| One for a mission step            | 863 (3,429)   | 1,294 (5,303) | 1,500  |
+| A session you start               | 1,353 (5,977) | 1,784 (7,851) | 2,000  |
+| One an agent starts               | 624 (2,525)   | 1,055 (4,399) | 1,500  |
+| One for a mission step            | 936 (3,743)   | 1,367 (5,617) | 1,500  |
 
 - All 15 topics come back whole with no question, in Ask, in Read only and under a profile that hides files. The longest
   has 20,500 characters.
 - On gpt-5.5 `tool_search` finds each of Harnu's verbs by its name; on gpt-6.1-sol `ALL_TOOLS` lists them all.
-- A model Codex does not know still gets every definition: 179,500 characters for a session you start.
-- Results: `results/0.180.0/2027-01-01-request-built-*.json`. Not measured: whether a real model reads a topic first.
+- What Codex must never touch with a plain command (another stack's containers, a shelved worktree, the shared GitHub
+  quota) is in the first text, not only in a topic: nobody reads `cleanup` before a `docker stop`. A test names each of
+  these rules, so one that is taken out fails. It also fails when a section joins the list "not for Codex", or when a
+  new paragraph of the guide joins a topic without a bold start.
+- A model Codex does not know still gets every definition: 180,000 characters for a session you start.
+- Results: `results/0.180.0/*-request-built-*.json`. Not measured: whether a real model reads a topic first.
 
 ## Repeat it
 

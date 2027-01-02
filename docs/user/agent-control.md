@@ -477,7 +477,7 @@ A [Codex CLI session](sessions.md#codex-cli-sessions-experimental) you start in 
 
 When it asks, Codex offers **Allow**, **Allow for this session**, **Always allow** and **Cancel**. For Harnu's verbs, Codex 0.180.0 does not remember **Always allow** in the next session. The question does not come to **Needs you** as a row with buttons: the row there says that the session needs your input, and a click opens it.
 
-**What Harnu tells a Codex session is short, and it reads the rest when it needs it.** Codex sends the text a session starts with in every request, so a long one fills the conversation and uses your plan. A session you start gets about 1,200 to 1,700 tokens from Harnu, one an agent starts less. The rest of the guide is in topics, such as `browser`, `missions` or `terminals`, which Codex reads from Harnu without asking you.
+**What Harnu tells a Codex session is short, and it reads the rest when it needs it.** Codex sends the text a session starts with in every request, so a long one fills the conversation and uses your plan. A session you start gets about 1,350 to 1,800 tokens from Harnu, one an agent starts less. The rest of the guide is in topics, such as `browser`, `missions` or `terminals`, which Codex reads from Harnu without asking you.
 
 - **A conversation from before this change keeps the long text** (about 43,000 tokens in each request) until Codex compacts it. Type `/compact` in its terminal, or start a new session, to be rid of it sooner.
 - **With a model Codex does not know**, such as a local one, each request still holds the definition of every verb, about 180,000 characters. Codex loads them on demand only for the models it knows.

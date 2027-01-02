@@ -1,5 +1,5 @@
 {
-  "date": "2027-01-01T22:49:34.887Z",
+  "date": "2027-01-02T00:11:48.791Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "bare-gpt-6-1-sol: the guide is not in a request": {
@@ -18,7 +18,7 @@
     },
     "operator-gpt-6-1-sol: Harnu adds at most 8500 characters": {
       "pass": true,
-      "detail": 5635
+      "detail": 5977
     },
     "operator-gpt-6-1-sol: no tool of Harnu is defined in it": {
       "pass": true,
@@ -33,7 +33,7 @@
     },
     "recipient-gpt-6-1-sol: Harnu adds at most 8500 characters": {
       "pass": true,
-      "detail": 2079
+      "detail": 2525
     },
     "recipient-gpt-6-1-sol: no tool of Harnu is defined in it": {
       "pass": true,
@@ -48,7 +48,7 @@
     },
     "worker-gpt-6-1-sol: Harnu adds at most 8500 characters": {
       "pass": true,
-      "detail": 3429
+      "detail": 3743
     },
     "worker-gpt-6-1-sol: no tool of Harnu is defined in it": {
       "pass": true,
@@ -66,7 +66,7 @@
     "cases": {
       "bare-gpt-6-1-sol": {
         "first": {
-          "total": 52623,
+          "total": 52641,
           "instructions": 0,
           "tools": 19504,
           "guideTimes": 0,
@@ -77,15 +77,15 @@
           },
           "items": [
             "developer 21879 You are Codex, an agent based on GPT-6. You and th",
-            "developer 5228 <skills_instructions>\n## Skills\nA skill is a set o",
+            "developer 5232 <skills_instructions>\n## Skills\nA skill is a set o",
             "developer 2565 <multi_agent_role>You are `/root`, the primary age",
             "developer 400 <multi_agent_mode>Any earlier instruction enabling",
-            "user 1411 <environment_context>\n  <cwd>…",
+            "user 1425 <environment_context>\n  <cwd>…",
             "user 146 first bare-gpt-6-1-sol"
           ]
         },
         "second": {
-          "total": 52869,
+          "total": 52887,
           "instructions": 0,
           "tools": 19504,
           "guideTimes": 0,
@@ -96,10 +96,10 @@
           },
           "items": [
             "developer 21879 You are Codex, an agent based on GPT-6. You and th",
-            "developer 5228 <skills_instructions>\n## Skills\nA skill is a set o",
+            "developer 5232 <skills_instructions>\n## Skills\nA skill is a set o",
             "developer 2565 <multi_agent_role>You are `/root`, the primary age",
             "developer 400 <multi_agent_mode>Any earlier instruction enabling",
-            "user 1411 <environment_context>\n  <cwd>…",
+            "user 1425 <environment_context>\n  <cwd>…",
             "user 146 first bare-gpt-6-1-sol",
             "assistant 97 ok",
             "user 147 second bare-gpt-6-1-sol"
@@ -108,7 +108,7 @@
       },
       "operator-gpt-6-1-sol": {
         "first": {
-          "total": 58258,
+          "total": 58618,
           "instructions": 0,
           "tools": 19504,
           "guideTimes": 1,
@@ -119,15 +119,15 @@
           },
           "items": [
             "developer 21879 You are Codex, an agent based on GPT-6. You and th",
-            "developer 10740 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "developer 11205 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
             "developer 2565 <multi_agent_role>You are `/root`, the primary age",
             "developer 400 <multi_agent_mode>Any earlier instruction enabling",
-            "user 1411 <environment_context>\n  <cwd>…",
+            "user 1425 <environment_context>\n  <cwd>…",
             "user 150 first operator-gpt-6-1-sol"
           ]
         },
         "second": {
-          "total": 58389,
+          "total": 58868,
           "instructions": 0,
           "tools": 19504,
           "guideTimes": 1,
@@ -138,20 +138,20 @@
           },
           "items": [
             "developer 21879 You are Codex, an agent based on GPT-6. You and th",
-            "developer 10740 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "developer 11205 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
             "developer 2565 <multi_agent_role>You are `/root`, the primary age",
             "developer 400 <multi_agent_mode>Any earlier instruction enabling",
-            "user 1411 <environment_context>\n  <cwd>…",
+            "user 1425 <environment_context>\n  <cwd>…",
             "user 150 first operator-gpt-6-1-sol",
             "assistant 97 ok",
             "user 151 second operator-gpt-6-1-sol"
           ]
         },
-        "harnuAdds": 5635
+        "harnuAdds": 5977
       },
       "recipient-gpt-6-1-sol": {
         "first": {
-          "total": 54702,
+          "total": 55166,
           "instructions": 0,
           "tools": 19504,
           "guideTimes": 1,
@@ -162,15 +162,15 @@
           },
           "items": [
             "developer 21879 You are Codex, an agent based on GPT-6. You and th",
-            "developer 7302 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "developer 7752 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
             "developer 2565 <multi_agent_role>You are `/root`, the primary age",
             "developer 400 <multi_agent_mode>Any earlier instruction enabling",
-            "user 1411 <environment_context>\n  <cwd>…",
+            "user 1425 <environment_context>\n  <cwd>…",
             "user 151 first recipient-gpt-6-1-sol"
           ]
         },
         "second": {
-          "total": 54953,
+          "total": 55417,
           "instructions": 0,
           "tools": 19504,
           "guideTimes": 1,
@@ -181,20 +181,20 @@
           },
           "items": [
             "developer 21879 You are Codex, an agent based on GPT-6. You and th",
-            "developer 7302 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "developer 7752 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
             "developer 2565 <multi_agent_role>You are `/root`, the primary age",
             "developer 400 <multi_agent_mode>Any earlier instruction enabling",
-            "user 1411 <environment_context>\n  <cwd>…",
+            "user 1425 <environment_context>\n  <cwd>…",
             "user 151 first recipient-gpt-6-1-sol",
             "assistant 97 ok",
             "user 152 second recipient-gpt-6-1-sol"
           ]
         },
-        "harnuAdds": 2079
+        "harnuAdds": 2525
       },
       "worker-gpt-6-1-sol": {
         "first": {
-          "total": 56052,
+          "total": 56384,
           "instructions": 0,
           "tools": 19504,
           "guideTimes": 1,
@@ -205,15 +205,15 @@
           },
           "items": [
             "developer 21879 You are Codex, an agent based on GPT-6. You and th",
-            "developer 8655 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "developer 8973 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
             "developer 2565 <multi_agent_role>You are `/root`, the primary age",
             "developer 400 <multi_agent_mode>Any earlier instruction enabling",
-            "user 1411 <environment_context>\n  <cwd>…",
+            "user 1425 <environment_context>\n  <cwd>…",
             "user 148 first worker-gpt-6-1-sol"
           ]
         },
         "second": {
-          "total": 56300,
+          "total": 56632,
           "instructions": 0,
           "tools": 19504,
           "guideTimes": 1,
@@ -224,20 +224,20 @@
           },
           "items": [
             "developer 21879 You are Codex, an agent based on GPT-6. You and th",
-            "developer 8655 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "developer 8973 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
             "developer 2565 <multi_agent_role>You are `/root`, the primary age",
             "developer 400 <multi_agent_mode>Any earlier instruction enabling",
-            "user 1411 <environment_context>\n  <cwd>…",
+            "user 1425 <environment_context>\n  <cwd>…",
             "user 148 first worker-gpt-6-1-sol",
             "assistant 97 ok",
             "user 149 second worker-gpt-6-1-sol"
           ]
         },
-        "harnuAdds": 3429
+        "harnuAdds": 3743
       },
       "operator-before-gpt-6-1-sol": {
         "first": {
-          "total": 225071,
+          "total": 225089,
           "instructions": 0,
           "tools": 19504,
           "guideTimes": 1,
@@ -248,15 +248,15 @@
           },
           "items": [
             "developer 21879 You are Codex, an agent based on GPT-6. You and th",
-            "developer 177665 <!-- harnu-features v222 (2027-01-01) -->\n\n# You a",
+            "developer 177669 <!-- harnu-features v222 (2027-01-01) -->\n\n# You a",
             "developer 2565 <multi_agent_role>You are `/root`, the primary age",
             "developer 400 <multi_agent_mode>Any earlier instruction enabling",
-            "user 1411 <environment_context>\n  <cwd>…",
+            "user 1425 <environment_context>\n  <cwd>…",
             "user 157 first operator-before-gpt-6-1-sol"
           ]
         },
         "second": {
-          "total": 225328,
+          "total": 225346,
           "instructions": 0,
           "tools": 19504,
           "guideTimes": 1,
@@ -267,10 +267,10 @@
           },
           "items": [
             "developer 21879 You are Codex, an agent based on GPT-6. You and th",
-            "developer 177665 <!-- harnu-features v222 (2027-01-01) -->\n\n# You a",
+            "developer 177669 <!-- harnu-features v222 (2027-01-01) -->\n\n# You a",
             "developer 2565 <multi_agent_role>You are `/root`, the primary age",
             "developer 400 <multi_agent_mode>Any earlier instruction enabling",
-            "user 1411 <environment_context>\n  <cwd>…",
+            "user 1425 <environment_context>\n  <cwd>…",
             "user 157 first operator-before-gpt-6-1-sol",
             "assistant 97 ok",
             "user 158 second operator-before-gpt-6-1-sol"

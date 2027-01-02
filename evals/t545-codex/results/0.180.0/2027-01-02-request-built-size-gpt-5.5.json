@@ -1,5 +1,5 @@
 {
-  "date": "2027-01-01T22:49:35.021Z",
+  "date": "2027-01-02T00:11:30.716Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "bare-gpt-5-5: the guide is not in a request": {
@@ -18,7 +18,7 @@
     },
     "operator-gpt-5-5: Harnu adds at most 8500 characters": {
       "pass": true,
-      "detail": 7390
+      "detail": 7851
     },
     "operator-gpt-5-5: no tool of Harnu is defined in it": {
       "pass": true,
@@ -33,7 +33,7 @@
     },
     "recipient-gpt-5-5: Harnu adds at most 8500 characters": {
       "pass": true,
-      "detail": 3953
+      "detail": 4399
     },
     "recipient-gpt-5-5: no tool of Harnu is defined in it": {
       "pass": true,
@@ -48,7 +48,7 @@
     },
     "worker-gpt-5-5: Harnu adds at most 8500 characters": {
       "pass": true,
-      "detail": 5303
+      "detail": 5617
     },
     "worker-gpt-5-5: no tool of Harnu is defined in it": {
       "pass": true,
@@ -66,7 +66,7 @@
     "cases": {
       "bare-gpt-5-5": {
         "first": {
-          "total": 37212,
+          "total": 37230,
           "instructions": 0,
           "tools": 4625,
           "guideTimes": 0,
@@ -81,13 +81,13 @@
           },
           "items": [
             "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
-            "developer 7834 <skills_instructions>\n## Skills\nA skill is a set o",
-            "user 1383 <environment_context>\n  <cwd>…",
+            "developer 7838 <skills_instructions>\n## Skills\nA skill is a set o",
+            "user 1397 <environment_context>\n  <cwd>…",
             "user 142 first bare-gpt-5-5"
           ]
         },
         "second": {
-          "total": 37454,
+          "total": 37472,
           "instructions": 0,
           "tools": 4625,
           "guideTimes": 0,
@@ -102,8 +102,8 @@
           },
           "items": [
             "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
-            "developer 7834 <skills_instructions>\n## Skills\nA skill is a set o",
-            "user 1383 <environment_context>\n  <cwd>…",
+            "developer 7838 <skills_instructions>\n## Skills\nA skill is a set o",
+            "user 1397 <environment_context>\n  <cwd>…",
             "user 142 first bare-gpt-5-5",
             "assistant 97 ok",
             "user 143 second bare-gpt-5-5"
@@ -112,7 +112,7 @@
       },
       "operator-gpt-5-5": {
         "first": {
-          "total": 44602,
+          "total": 45081,
           "instructions": 0,
           "tools": 6499,
           "guideTimes": 1,
@@ -130,13 +130,13 @@
           },
           "items": [
             "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
-            "developer 13346 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
-            "user 1383 <environment_context>\n  <cwd>…",
+            "developer 13811 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1397 <environment_context>\n  <cwd>…",
             "user 146 first operator-gpt-5-5"
           ]
         },
         "second": {
-          "total": 44848,
+          "total": 45327,
           "instructions": 0,
           "tools": 6499,
           "guideTimes": 1,
@@ -154,18 +154,18 @@
           },
           "items": [
             "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
-            "developer 13346 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
-            "user 1383 <environment_context>\n  <cwd>…",
+            "developer 13811 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1397 <environment_context>\n  <cwd>…",
             "user 146 first operator-gpt-5-5",
             "assistant 97 ok",
             "user 147 second operator-gpt-5-5"
           ]
         },
-        "harnuAdds": 7390
+        "harnuAdds": 7851
       },
       "recipient-gpt-5-5": {
         "first": {
-          "total": 41165,
+          "total": 41629,
           "instructions": 0,
           "tools": 6499,
           "guideTimes": 1,
@@ -183,13 +183,13 @@
           },
           "items": [
             "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
-            "developer 9908 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
-            "user 1383 <environment_context>\n  <cwd>…",
+            "developer 10358 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1397 <environment_context>\n  <cwd>…",
             "user 147 first recipient-gpt-5-5"
           ]
         },
         "second": {
-          "total": 41412,
+          "total": 41876,
           "instructions": 0,
           "tools": 6499,
           "guideTimes": 1,
@@ -207,18 +207,18 @@
           },
           "items": [
             "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
-            "developer 9908 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
-            "user 1383 <environment_context>\n  <cwd>…",
+            "developer 10358 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1397 <environment_context>\n  <cwd>…",
             "user 147 first recipient-gpt-5-5",
             "assistant 97 ok",
             "user 148 second recipient-gpt-5-5"
           ]
         },
-        "harnuAdds": 3953
+        "harnuAdds": 4399
       },
       "worker-gpt-5-5": {
         "first": {
-          "total": 42515,
+          "total": 42847,
           "instructions": 0,
           "tools": 6499,
           "guideTimes": 1,
@@ -236,13 +236,13 @@
           },
           "items": [
             "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
-            "developer 11261 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
-            "user 1383 <environment_context>\n  <cwd>…",
+            "developer 11579 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1397 <environment_context>\n  <cwd>…",
             "user 144 first worker-gpt-5-5"
           ]
         },
         "second": {
-          "total": 42759,
+          "total": 43091,
           "instructions": 0,
           "tools": 6499,
           "guideTimes": 1,
@@ -260,18 +260,18 @@
           },
           "items": [
             "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
-            "developer 11261 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
-            "user 1383 <environment_context>\n  <cwd>…",
+            "developer 11579 # You are running inside Harnu\n\nHarnu (harnu.dev) ",
+            "user 1397 <environment_context>\n  <cwd>…",
             "user 144 first worker-gpt-5-5",
             "assistant 97 ok",
             "user 145 second worker-gpt-5-5"
           ]
         },
-        "harnuAdds": 5303
+        "harnuAdds": 5617
       },
       "operator-before-gpt-5-5": {
         "first": {
-          "total": 211534,
+          "total": 211552,
           "instructions": 0,
           "tools": 6499,
           "guideTimes": 1,
@@ -289,13 +289,13 @@
           },
           "items": [
             "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
-            "developer 180271 <!-- harnu-features v222 (2027-01-01) -->\n\n# You a",
-            "user 1383 <environment_context>\n  <cwd>…",
+            "developer 180275 <!-- harnu-features v222 (2027-01-01) -->\n\n# You a",
+            "user 1397 <environment_context>\n  <cwd>…",
             "user 153 first operator-before-gpt-5-5"
           ]
         },
         "second": {
-          "total": 211787,
+          "total": 211805,
           "instructions": 0,
           "tools": 6499,
           "guideTimes": 1,
@@ -313,8 +313,8 @@
           },
           "items": [
             "developer 21756 You are Codex, a coding agent based on GPT-5. You ",
-            "developer 180271 <!-- harnu-features v222 (2027-01-01) -->\n\n# You a",
-            "user 1383 <environment_context>\n  <cwd>…",
+            "developer 180275 <!-- harnu-features v222 (2027-01-01) -->\n\n# You a",
+            "user 1397 <environment_context>\n  <cwd>…",
             "user 153 first operator-before-gpt-5-5",
             "assistant 97 ok",
             "user 154 second operator-before-gpt-5-5"
