@@ -247,7 +247,7 @@ export const CODEX_TOPICS: readonly Topic[] = [
   {
     name: 'orchestrator',
     about: 'The role that plans and delegates, and how to take it.',
-    sections: ['Orchestrator role.', 'Folder default (T344).', 'Arming live']
+    sections: ['Orchestrator role.', 'Arming live']
   }
 ]
 
@@ -264,7 +264,8 @@ export const NOT_IN_A_TOPIC: Readonly<Record<string, string>> = {
   '## Orchestration, skills and the UI': 'a heading alone',
   'Bundled skills': 'Codex gets none',
   '`doc-reader`': 'a hook and an agent of Claude Code',
-  'Nothing is on by default': 'about bundled skills'
+  'Nothing is on by default': 'about bundled skills',
+  'Folder default (T344).': 'the switch does nothing for a new Codex session'
 }
 
 /** What to read differently in a section: each text is there once, and the second takes its place. */
@@ -276,6 +277,7 @@ export const REWRITES: Readonly<Record<string, ReadonlyArray<readonly [string, s
     ],
     ['"Dispatch manifest" below', 'the `board` topic']
   ],
+  '`message_session` is the one exception': [['(see below)', '(the `automations` topic)']],
   'If you are Codex CLI': [
     [
       'Harnu gives you this same text, which is written for Claude Code. You\nhave the `harnu` verbs below',
@@ -407,6 +409,7 @@ default), load it before you draw: when to draw, which kind of board, how to jud
     ]
   ],
   'Terminals you open': [
+    ['(like page content in browser panes below)', '(like the content of a page)'],
     [
       `Pass YOUR session id
 as \`ownerSessionId\` (attribution, not authorization; an unknown id is \`SESSION_NOT_FOUND\`, a

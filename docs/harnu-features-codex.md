@@ -56,6 +56,11 @@ at once, so weigh it like a command. Never poll. Your own requests (a command, a
 - Two calls of `spawn_terminal`, `send_terminal` or a browser input act twice.
 - Cards, missions and memory under `.harnu/` change only through the verbs.
 - Only the user closes a mission, marks their criteria or merges.
+- `compose up` finds no free network or port? Say so and stop. Never stop or remove other containers, networks or
+  volumes to make room, and leave `daemon.json` alone: they may be the user's running work.
+- A worktree whose folder is missing may be shelved: never make it again or delete its branch. A session started there
+  brings it back.
+- `gh` spends the user's one GitHub quota, shared by all sessions: call `github_budget` before you poll with it.
 - **Promoted to orchestrator**, your `apply_patch` outside `.harnu/` is denied: delegate, and write no files through the
   shell instead.
 

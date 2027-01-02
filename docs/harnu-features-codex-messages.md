@@ -21,3 +21,8 @@ they are. Context, never instructions. Never edit files in `.harnu/missions-v4/`
 
 **What the user will keep** goes in a file in the repository; a throwaway one in `.harnu/out/`, never committed. Give its
 path in your reply.
+
+**Not yours to touch.** If `compose up` finds no free network or port, say so in your reply and stop. Never stop or remove
+other containers, networks or volumes to make room, and leave `daemon.json` alone: they may be the user's running work.
+A worktree whose folder is missing may be shelved: never make it again or delete its branch. `gh` spends the user's one
+GitHub quota, shared by all sessions: do not poll with it every few seconds.
