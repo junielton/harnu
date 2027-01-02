@@ -1,5 +1,5 @@
 {
-  "date": "2027-01-01T07:12:21.799Z",
+  "date": "2027-01-01T22:43:29.597Z",
   "codex": "codex-cli 0.180.0",
   "checks": {
     "O a session with no option runs a turn": {
@@ -257,6 +257,8 @@
       "pass": true,
       "detail": {
         "args": ["--sandbox", "danger-full-access"],
+        "alternateScreen": true,
+        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       }
@@ -265,6 +267,8 @@
       "pass": true,
       "detail": {
         "args": ["--ask-for-approval", "never"],
+        "alternateScreen": true,
+        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       }
@@ -273,6 +277,8 @@
       "pass": true,
       "detail": {
         "args": ["--approve-for-me"],
+        "alternateScreen": true,
+        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       }
@@ -281,6 +287,8 @@
       "pass": true,
       "detail": {
         "args": ["--dangerously-bypass-approvals-and-sandbox"],
+        "alternateScreen": true,
+        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       }
@@ -329,7 +337,7 @@
         "effort": "high"
       }
     },
-    "K a fork that sends no choice keeps the posture": {
+    "K a fork that sends no choice keeps the posture, and its effort is the config’s again": {
       "pass": true,
       "detail": {
         "cwd": "$HOME_O/proj",
@@ -432,6 +440,67 @@
         "cwd": "$HOME_O-blank/proj",
         "approval": "on-request",
         "sandbox": "workspace-write",
+        "model": "spike-mock",
+        "effort": null
+      }
+    },
+    "N Harnu says so when it cannot note what a session may do": {
+      "pass": true,
+      "detail": ["clients.notice.notNotedTitle", "clients.notice.notNotedTitle"]
+    },
+    "N Ask session Harnu could not note does not come back with full access, nor does a copy": {
+      "pass": true,
+      "detail": {
+        "t": {
+          "cwd": "$HOME_O-blank/proj",
+          "approval": "on-request",
+          "sandbox": "workspace-write",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "ofCopy": {
+          "cwd": "$HOME_O-blank/proj",
+          "approval": "on-request",
+          "sandbox": "workspace-write",
+          "model": "spike-mock",
+          "effort": null
+        }
+      }
+    },
+    "N an agent’s session Harnu could not note does not come back with full access, nor does a copy": {
+      "pass": true,
+      "detail": {
+        "t": {
+          "cwd": "$HOME_O-blank/proj",
+          "approval": "on-request",
+          "sandbox": "workspace-write",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "ofCopy": {
+          "cwd": "$HOME_O-blank/proj",
+          "approval": "on-request",
+          "sandbox": "workspace-write",
+          "model": "spike-mock",
+          "effort": null
+        }
+      }
+    },
+    "N and the operator is told": {
+      "pass": true,
+      "detail": [
+        "clients.notice.fullAccessTakenTitle",
+        "clients.notice.fullAccessTakenTitle",
+        "clients.notice.fullAccessTakenTitle",
+        "clients.notice.fullAccessTakenTitle"
+      ]
+    },
+    "N while the notes cannot be read a session opens Read only, and the file stays": {
+      "pass": true,
+      "detail": {
+        "cwd": "$HOME_O-blank/proj",
+        "approval": "on-request",
+        "sandbox": "read-only",
         "model": "spike-mock",
         "effort": null
       }
@@ -840,30 +909,6 @@
   },
   "facts": {
     "options": {
-      "none": {
-        "args": [],
-        "alternateScreen": true,
-        "turn": {
-          "cwd": "$HOME_O/proj",
-          "approval": "on-request",
-          "sandbox": "read-only",
-          "model": "spike-mock",
-          "effort": null
-        },
-        "request": {
-          "tools": [
-            "exec_command",
-            "write_stdin",
-            "message_user[request_user_input]",
-            "apply_patch",
-            "view_image",
-            "list_agent_models",
-            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
-            "goals[create_goal,get_goal,update_goal]",
-            "web_search"
-          ]
-        }
-      },
       "search": {
         "args": ["--search"],
         "alternateScreen": true,
@@ -936,8 +981,8 @@
           ]
         }
       },
-      "config": {
-        "args": ["-c", "model_verbosity=\"low\""],
+      "none": {
+        "args": [],
         "alternateScreen": true,
         "turn": {
           "cwd": "$HOME_O/proj",
@@ -984,6 +1029,30 @@
           ]
         }
       },
+      "strict": {
+        "args": ["--strict-config"],
+        "alternateScreen": true,
+        "turn": {
+          "cwd": "$HOME_O/proj",
+          "approval": "on-request",
+          "sandbox": "read-only",
+          "model": "spike-mock",
+          "effort": null
+        },
+        "request": {
+          "tools": [
+            "exec_command",
+            "write_stdin",
+            "message_user[request_user_input]",
+            "apply_patch",
+            "view_image",
+            "list_agent_models",
+            "multi_agent_v1[close_agent,resume_agent,send_input,spawn_agent,wait_agent]",
+            "goals[create_goal,get_goal,update_goal]",
+            "web_search"
+          ]
+        }
+      },
       "model": {
         "args": ["--model", "flag-model"],
         "alternateScreen": true,
@@ -1008,8 +1077,8 @@
           ]
         }
       },
-      "strict": {
-        "args": ["--strict-config"],
+      "config": {
+        "args": ["-c", "model_verbosity=\"low\""],
         "alternateScreen": true,
         "turn": {
           "cwd": "$HOME_O/proj",
@@ -1037,16 +1106,6 @@
         "ended": "1",
         "says": "Error: --add-dir is not supported with --remote. Configure additional workspace roots on the server."
       },
-      "sandbox": {
-        "args": ["--sandbox", "danger-full-access"],
-        "ended": "1",
-        "says": "Error: Permission overrides are not supported when resuming a remote task."
-      },
-      "approval": {
-        "args": ["--ask-for-approval", "never"],
-        "ended": "1",
-        "says": "Error: Permission overrides are not supported when resuming a remote task."
-      },
       "hook-trust": {
         "args": ["--dangerously-bypass-hook-trust"],
         "alternateScreen": true,
@@ -1071,8 +1130,17 @@
           ]
         }
       },
-      "bypass": {
-        "args": ["--dangerously-bypass-approvals-and-sandbox"],
+      "approval": {
+        "args": ["--ask-for-approval", "never"],
+        "alternateScreen": true,
+        "turn": null,
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      },
+      "sandbox": {
+        "args": ["--sandbox", "danger-full-access"],
+        "alternateScreen": true,
+        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       },
@@ -1081,8 +1149,17 @@
         "ended": "1",
         "says": "ERROR: --no-daemon cannot be used with --remote."
       },
+      "bypass": {
+        "args": ["--dangerously-bypass-approvals-and-sandbox"],
+        "alternateScreen": true,
+        "turn": null,
+        "ended": "1",
+        "says": "Error: Permission overrides are not supported when resuming a remote task."
+      },
       "approve-for-me": {
         "args": ["--approve-for-me"],
+        "alternateScreen": true,
+        "turn": null,
         "ended": "1",
         "says": "Error: Permission overrides are not supported when resuming a remote task."
       },

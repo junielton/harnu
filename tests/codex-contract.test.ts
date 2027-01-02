@@ -185,11 +185,15 @@ describe('Codex CLI contract', () => {
       'sandbox-table-forgets',
       'folders-stay-with-a-thread',
       'reviewer-reads-a-project',
-      'review-says-it-failed'
+      'review-says-it-failed',
+      'profile-narrowed-per-thread',
+      'sandbox-drops-a-read-list',
+      'deny-holds-outside-the-sandbox',
+      'fork-taken-back'
     ])
     // Every one was seen on the tested version, not only on the spike's.
     for (const pin of CODEX_BEHAVIOUR_PINS) {
-      expect(pin.evidence).toMatch(/(T545-F([5689]|10)|T545-stp-11|BUG-37), on 0\.180\.0/)
+      expect(pin.evidence).toMatch(/(T545-F([5689]|10)|T545-stp-11|BUG-37|BUG-55), on 0\.180\.0/)
     }
   })
 

@@ -8,7 +8,7 @@
  * A saved `workspace-write` is not used again, with or without a turn: the config's sandbox is.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CodexAdapterDeps } from '../src/main/providers/codex/adapter'
 import type { AdapterNotice, AgentAdapter, LaunchRequest } from '../src/shared/agent-adapter'
@@ -272,7 +272,7 @@ describe('when Harnu does not know what it was started with', () => {
   it('the operator is told, once', async () => {
     const id = await start({ posture: 'bypass' })
     await adapter.dispose()
-    writeFileSync(join(ud, 'codex', 'saved-settings.json'), '{"thr')
+    writeFileSync(join(ud, 'codex', 'saved-settings.json'), '{}')
     await harnu()
     for (let i = 0; i < 2; i++) {
       await reopen(id)
@@ -292,6 +292,27 @@ describe('when Harnu does not know what it was started with', () => {
         params: { client: 'Codex CLI' }
       }
     ])
+  })
+
+  it('with a turn too, while its notes cannot be read; the operator is told, and the file stays', async () => {
+    const notes = join(ud, 'codex', 'saved-settings.json')
+    const id = await start({ posture: 'ask' })
+    memory.turn(id)
+    await adapter.dispose()
+    writeFileSync(notes, '{"thr')
+    await harnu()
+    for (let i = 0; i < 2; i++) {
+      await reopen(id)
+      expect(memory.live.get(id)).toEqual(READ_ONLY)
+      await quit()
+    }
+    expect(notices).toMatchObject([
+      {
+        titleKey: 'clients.notice.openedReadOnlyTitle',
+        descriptionKey: 'clients.notice.notesUnreadableDescription'
+      }
+    ])
+    expect(readFileSync(notes, 'utf8')).toBe('{"thr')
   })
 
   it('a host that cannot show it does not stop the session', async () => {
@@ -382,6 +403,111 @@ describe('an Ask session where the config allows everything', () => {
     await quit()
     await reopen(id)
     expect(memory.live.get(id)).toEqual(to)
+  })
+
+  it.each(['it was started', 'its terminal opened it with /new'])(
+    'keeps its sandbox too when Codex did not save its settings as %s',
+    async (when) => {
+      const isNew = when !== 'it was started'
+      if (isNew) memory.config = ASK
+      const update = codex.scripted('thread/settings/update')!
+      if (!isNew) codex.on('thread/settings/update', (c) => c.fail('busy'))
+      let id = await start({ posture: 'ask' })
+      if (isNew) {
+        id = 'new-1'
+        memory.live.set(id, ASK)
+        codex.on('thread/read', (c) => c.reply({ thread: { id: c.params.threadId } }))
+        // Who answers is taken; what would save the rest is not.
+        codex.on('thread/settings/update', (c) =>
+          c.params.approvalsReviewer ? update(c) : c.fail('busy')
+        )
+        script(codex.live()[0]).threadStarted(id)
+        await tick(20)
+      }
+      codex.on('thread/settings/update', update)
+      memory.turn(id)
+      memory.config = FULL
+      await adapter.dispose()
+      await harnu()
+      await reopen(id)
+      expect(memory.live.get(id)).toEqual(ASK)
+      expect(memory.policies.at(-1)).toEqual({ type: 'workspaceWrite', ...EXTRA })
+      expect(notices).toEqual([])
+    }
+  )
+
+  describe('that Harnu could not note', () => {
+    const LOST = {
+      kind: 'warning',
+      sessionId: 'row-1',
+      titleKey: 'clients.notice.fullAccessTakenTitle',
+      descriptionKey: 'clients.notice.fullAccessTakenDescription'
+    }
+    const notes = (): string => join(ud, 'codex', 'saved-settings.json')
+    /** Nothing can be written there until it is put back. */
+    async function unwritable(work: () => Promise<string>): Promise<string> {
+      writeFileSync(notes(), '{}')
+      renameSync(join(ud, 'codex'), join(ud, 'away'))
+      const id = await work()
+      await adapter.dispose()
+      rmSync(join(ud, 'codex'), { recursive: true, force: true })
+      renameSync(join(ud, 'away'), join(ud, 'codex'))
+      await harnu()
+      return id
+    }
+
+    it.each([
+      ['an Ask session', { posture: 'ask' as const }],
+      ['one an agent started', { unattended: true as const }]
+    ])('%s says so as it starts, and does not come back with full access', async (_, over) => {
+      const id = await unwritable(async () => {
+        const started = await start(over)
+        memory.turn(started)
+        return started
+      })
+      expect(notices).toMatchObject([
+        {
+          kind: 'warning',
+          sessionId: 'row-1',
+          titleKey: 'clients.notice.notNotedTitle',
+          descriptionKey: 'clients.notice.notNotedDescription'
+        }
+      ])
+      await reopen(id)
+      expect(memory.live.get(id)).toEqual(ASK)
+      expect(memory.policies.at(-1)).toEqual({
+        type: 'workspaceWrite',
+        writableRoots: [],
+        networkAccess: false
+      })
+      expect(notices.slice(1)).toMatchObject([LOST])
+      // From here on Harnu has a note of it.
+      await quit()
+      await reopen(id)
+      expect(memory.live.get(id)).toEqual(ASK)
+      expect(notices).toHaveLength(2)
+    })
+
+    it.each([
+      ['an Ask session', { posture: 'ask' as const }],
+      ['one an agent started', { unattended: true as const }]
+    ])('nor does a copy of %s', async (_, over) => {
+      const id = await unwritable(async () => {
+        const started = await start(over)
+        memory.turn(started)
+        return started
+      })
+      const copy = (await adapter.fork!({ ...req('row-2'), fromNativeId: id })).nativeId!
+      expect(memory.live.get(copy)).toEqual(ASK)
+    })
+
+    it('one with full access that asks for nothing is the operator’s choice', async () => {
+      memory.turns.add('thr-old')
+      memory.saved.set('thr-old', FULL)
+      await reopen('thr-old')
+      expect(memory.live.get('thr-old')).toEqual(FULL)
+      expect(notices).toEqual([])
+    })
   })
 
   it('is not opened when Codex will not take the sandbox back', async () => {

@@ -1,4 +1,4 @@
-<!-- harnu-features v219 (2027-01-01) -->
+<!-- harnu-features v220 (2027-01-01) -->
 
 # You are running inside Harnu
 
@@ -161,7 +161,7 @@ the user saved for Codex (**Startup options…** in the folder menu, or Settings
 **Bypass**; your `model` and `effort` win over the saved ones, and what nobody set comes from the user's Codex settings,
 never its permissions: **it runs in auto mode**, in its folder without the network, and a model answers its requests, so nothing
 waits in Needs you. The requests wait for the user with a saved Read only, in a session whose model cannot answer (its row and
-Activity say so; the request that failed stays refused, so the session may need a new prompt), once the user opens the session again (after a restart of Harnu, or with **Restart session**), and if the user starts it with a click because your start failed or still waited. So do those of a start that waits until your `create_session` has ended (`SPAWN_NOT_MATERIALIZED`): the session may start later by itself, and then the user answers. In both cases it still starts in its folder without the network. The model may allow what the user would not: give such a session a task
+Activity say so; the request that failed stays refused, so the session may need a new prompt), once the user opens the session again (after a restart of Harnu, or with **Restart session**), and if the user starts it with a click because your start failed or still waited. So do those of a start that waits until your `create_session` has ended (`SPAWN_NOT_MATERIALIZED`): the session may start later by itself, and then the user answers. In both cases it still starts in its folder without the network. A file the user's Codex permission profile hides stays hidden from it; if the call ends saying that Harnu cannot tell which files that profile hides, or could not hold the session to it, nothing runs: tell the user what it says, and do not retry. The model may allow what the user would not: give such a session a task
 you would hand to one that is not watched. In a folder Copilot has not trusted
 yet, Copilot first asks the operator in its pane to trust the folder, and the `prePrompt` waits until they
 answer: tell them. A Copilot session gets no environment doc and no `mcp__harnu__*` verbs, so it cannot report back

@@ -221,10 +221,19 @@ describe('a session an agent starts', () => {
   })
 
   it('rules nobody can read are left out, and the session starts', async () => {
-    codex.on('config/read', (c) => c.fail('policy = "a secret" is broken'))
+    config({ auto_review: { policy: ['a secret'] } })
     await start()
     expect(sent('thread/start')[0].config).toMatchObject({ 'auto_review.policy': '' })
     expect(logged.join()).not.toContain('secret')
+  })
+
+  // Nor does it say what the operator's permission profile hides (BUG-55).
+  it('does not start when Codex cannot read its config, and quotes none of it', async () => {
+    codex.on('config/read', (c) => c.fail('policy = "a secret" is broken'))
+    const why = await said(start())
+    expect(why).toMatch(/did not say what its settings are/)
+    expect(why + logged.join()).not.toContain('secret')
+    expect(sent('thread/start')).toEqual([])
   })
 
   it('a Codex that has no such model asks the operator', async () => {

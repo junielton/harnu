@@ -315,6 +315,43 @@ describe('/resume and /fork', () => {
     expect(footer()).toMatchObject({ turnTokens: 50 })
   })
 
+  // Recorded on 0.180.0 (`read-limit.mjs`, D): the terminal makes the copy, sees that it may do something
+  // else than its source, archives it and stays where it was.
+  it('a /fork the terminal takes back leaves the row where it was (BUG-55)', async () => {
+    const before = h.of('session.metadata.updated').length
+    s.threadStarted('fork-1', { forkedFromId: 'thr-1' })
+    server.notify('thread/status/changed', { threadId: 'fork-1', status: { type: 'notLoaded' } })
+    server.notify('thread/archived', { threadId: 'fork-1' })
+    await joined('thr-1')
+    await tick()
+    expect(boundTo()).toEqual(['thr-1', 'fork-1', 'thr-1'])
+    expect(h.of('identity.bound').at(-1)!.blank).toBeUndefined()
+    // Nothing of it changed: it gets no settings, and its row says nothing new of it.
+    expect(updates()).toEqual([])
+    expect(h.of('session.metadata.updated')).toHaveLength(before)
+    s.startTurn('thr-1', 't1')
+    expect(h.states().at(-1)).toBe('working')
+  })
+
+  it('a copy that was used and is archived later is not one of those', async () => {
+    s.threadStarted('fork-1', { forkedFromId: 'thr-1' })
+    s.startTurn('fork-1', 'f1')
+    s.endTurn('fork-1', 'f1')
+    server.notify('thread/archived', { threadId: 'fork-1' })
+    await tick()
+    expect(boundTo()).toEqual(['thr-1', 'fork-1'])
+  })
+
+  it('nor is another conversation that is archived', async () => {
+    s.threadStarted('fork-1', { forkedFromId: 'thr-1' })
+    server.notify('thread/archived', { threadId: 'other-1' })
+    s.threadStarted('new-1')
+    server.notify('thread/archived', { threadId: 'fork-1' })
+    server.notify('thread/archived', { threadId: 'new-1' })
+    await tick()
+    expect(boundTo()).toEqual(['thr-1', 'fork-1', 'new-1'])
+  })
+
   it('the last move wins, whichever answer comes first', async () => {
     known['old-1'] = {}
     known['old-2'] = {}

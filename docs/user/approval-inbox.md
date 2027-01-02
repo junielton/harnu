@@ -286,11 +286,14 @@ Two things of your own can still answer for you, and Harnu shows neither:
 
 A Codex session that an agent or an automation starts, also for a roadmap card in a batch an agent submitted, runs in **auto
 mode**: it works in its folder without the network, and when it wants more, Codex has a model decide (Codex calls this "Approve for me"). Nothing waits in Needs you.
-Your Codex settings, and those of a project you trust, change none of this, neither to allow more nor less. Point at the row and it
+Your Codex settings, and those of a project you trust, change none of this, neither to allow more nor less, except that a
+[file your permission profile hides](sessions.md#files-your-codex-permission-profile-hides) stays hidden. Point at the row and it
 says "A model answers this session's requests." There is no warning triangle, as this is how such a session is meant to run.
 
 **The model can allow something you would not have.** What it refuses stays refused: Codex goes on without it and you are not asked.
-It judges by your own `auto_review.policy` if your Codex settings have one, never by a project's.
+It judges by your own `auto_review.policy` if your Codex settings have one, never by a project's. What it allows runs outside the
+sandbox, so if your permission profile lists what Codex may read, that command can read a file outside the list. A file hidden with
+`deny` stays hidden.
 
 - **A saved Read only stays Read only.** If you saved that posture for the folder, or for all folders with no other one for this folder, the
   session changes no files, and you answer its requests, not a model. If the folder has **Bypass** saved and all folders have Read only, it is

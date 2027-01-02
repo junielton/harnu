@@ -35,6 +35,11 @@ describe('noticeI18nOf', () => {
     for (const locale of [en, ptBR]) {
       expect(locale.clients.notice.openedReadOnlyTitle).toContain('{client}')
       expect(locale.clients.notice.openedReadOnlyDescription).toContain('/permissions')
+      expect(locale.clients.notice.notesUnreadableDescription).toContain('/permissions')
+      expect(locale.clients.notice.fullAccessTakenTitle).toContain('{client}')
+      expect(locale.clients.notice.fullAccessTakenDescription).toContain('/permissions')
+      expect(locale.clients.notice.notNotedTitle).toContain('{client}')
+      expect(locale.clients.notice.notNotedDescription).toMatch(/Harnu/)
     }
   })
 

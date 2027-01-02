@@ -157,6 +157,7 @@ export const CODEX_DECLARED_SERVER_REQUESTS: readonly DeclaredMethod[] = [
 export const CODEX_DECLARED_NOTIFICATIONS: readonly DeclaredMethod[] = [
   { method: 'thread/started', usedBy: f5('a thread appears') },
   { method: 'thread/status/changed', usedBy: f5('session state') },
+  { method: 'thread/archived', usedBy: f5('the terminal took its `/fork` back') },
   { method: 'thread/name/updated', usedBy: f5('the row name') },
   { method: 'turn/started', usedBy: f5('session state') },
   { method: 'turn/completed', usedBy: f5('session state') },
@@ -210,6 +211,10 @@ const SETTINGS = 'evals/t545-codex/results/0.180.0/2027-01-01-settings.json (T54
 const RECHECK_S = 'Run evals/t545-codex/run.sh with SCENARIOS=settings.mjs against the new version.'
 const AUTO_MODE =
   'evals/t545-codex/results/0.180.0/2027-01-01-auto-mode.json (T545-stp-11, on 0.180.0)'
+const READ_LIMIT =
+  'evals/t545-codex/results/0.180.0/2027-01-01-read-limit.json (BUG-55, on 0.180.0)'
+const RECHECK_RL =
+  'Run evals/t545-codex/run.sh with SCENARIOS=read-limit.mjs and OUTSIDE_DIR against the new version.'
 const RECHECK_A =
   'Run evals/t545-codex/run.sh with SCENARIOS=auto-mode.mjs against the new version.'
 const RECHECK_H = 'Run evals/t545-codex/run.sh with SCENARIOS=headless.mjs against the new version.'
@@ -633,5 +638,33 @@ export const CODEX_BEHAVIOUR_PINS: readonly BehaviourPin[] = [
       '`item/autoApprovalReview/completed` has `status: "timedOut"`, or `"denied"` with `riskLevel: null`, when the model gave no answer; a refusal of its own names a risk. Codex refuses the command in both, asks no client and goes on.',
     evidence: AUTO_MODE,
     recheck: RECHECK_A
+  },
+  {
+    id: 'profile-narrowed-per-thread',
+    claim:
+      'A `permissions.<name>` table in the `config` of `thread/start`, `thread/resume` or `thread/fork`, with no `sandbox`, is laid over the operator’s profile of that name for this thread and its subagents, key by key. `permissions: "<name>"` on a resume puts a thread in it that had a sandbox.',
+    evidence: `${READ_LIMIT}, checks A and B`,
+    recheck: RECHECK_RL
+  },
+  {
+    id: 'sandbox-drops-a-read-list',
+    claim:
+      'A `sandboxPolicy` on `thread/settings/update` keeps what a profile denies and drops a list of what may be read. With `environments: []` the thread runs no command and reads no file, until it is opened again.',
+    evidence: `${READ_LIMIT}, checks D`,
+    recheck: RECHECK_RL
+  },
+  {
+    id: 'deny-holds-outside-the-sandbox',
+    claim:
+      'A command allowed to run outside the sandbox still cannot read a file the profile denies. It can read one that a list leaves out.',
+    evidence: `${READ_LIMIT}, checks C`,
+    recheck: RECHECK_RL
+  },
+  {
+    id: 'fork-taken-back',
+    claim:
+      'Where the copy of a typed `/fork` may do something else than its source, the terminal archives it and stays: `thread/started`, then `thread/archived`, and nothing of the source.',
+    evidence: `${READ_LIMIT}, checks D`,
+    recheck: RECHECK_RL
   }
 ]
